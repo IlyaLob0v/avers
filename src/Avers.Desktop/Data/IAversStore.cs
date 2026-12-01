@@ -63,6 +63,7 @@ public interface IAversStore
 
     /// <summary>Судебное дело должника; Id = 0 — новое.</summary>
     Task SaveCourtCaseAsync(int subscriberId, CourtCase draft);
+    Task<List<CourtCase>> LoadCourtCasesAsync(int subscriberId);
 
     Task CancelPaymentAsync(int subscriberId, int paymentId, long revision);
 
@@ -162,7 +163,7 @@ public interface IAversStore
     Task<int> AcceptTicketAsync(CreateTicketRequest request, AppUser user);
 
     /// <summary>Записывает заявку и возвращает её такой, как сохранила база.</summary>
-    Task<WorkTicket> SaveTicketAsync(int ticketId, string fault, string mechanic, string workDone, TicketStatus status, DateOnly? doneDate);
+    Task<WorkTicket> SaveTicketAsync(int ticketId, string fault, string mechanic, string workDone, TicketStatus status, DateOnly? doneDate, TicketContactRequest? contact = null);
 
     Task MarkPprAsync(int houseId, int year, int month, PprStatus status);
 

@@ -3,6 +3,7 @@
              xmlns:vm="using:Avers.Desktop.ViewModels"
              xmlns:data="using:Avers.Data"
              xmlns:pr="using:Avers.Desktop.Printing"
+             xmlns:d="using:Avers.Domain"
              x:Class="Avers.Desktop.Views.ClaimView"
              x:DataType="vm:LegalViewModel">
   <ScrollViewer>
@@ -36,8 +37,10 @@
         <TextBlock Classes="hint" Margin="0,6,0,0" TextWrapping="Wrap" Text="В ZIP входят расчёт.pdf, договорные сканы в исходном формате и Состав.txt. Отсутствие скана отмечается в перечне; судебные документы автоматически не добавляются." />
       </StackPanel>
     </HeaderedContentControl>
-    <HeaderedContentControl Grid.Row="1" Grid.ColumnSpan="2" Classes="group" Margin="0,10,0,0" Header="Судебное дело (последнее)">
+    <HeaderedContentControl Grid.Row="1" Grid.ColumnSpan="2" Classes="group" Margin="0,10,0,0" Header="Судебные дела абонента">
       <StackPanel>
+        <TextBlock Classes="hint" Text="Выберите дело из истории для просмотра или изменения. Кнопка «Новое дело» создаёт отдельную запись." TextWrapping="Wrap" />
+        <ComboBox ItemsSource="{Binding CourtCases}" SelectedItem="{Binding SelectedCourtCase}" DisplayMemberBinding="{Binding Title, x:DataType=d:CourtCase}" Margin="0,6,0,10" HorizontalAlignment="Stretch" PlaceholderText="Выберите дело из истории" />
         <Grid ColumnDefinitions="Auto,140,Auto,140,Auto,110,Auto,110" RowDefinitions="Auto,Auto,Auto,Auto,Auto" IsEnabled="{Binding CanEditCourtCases}">
           <TextBlock Classes="label" VerticalAlignment="Center" Text="Приказ №" />
           <TextBox Grid.Column="1" Classes="cell" Text="{Binding CaseOrder}" />

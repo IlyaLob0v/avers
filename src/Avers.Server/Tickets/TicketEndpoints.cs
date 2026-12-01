@@ -198,6 +198,8 @@ public static class TicketEndpoints
             return TypedResults.ValidationProblem(errors);
 
         var before = ChangeLog.TicketState(ticket);
+        var contactError = Avers.Data.Tickets.CorrectContact(db, ticket, request.HouseId, request.Section, request.Apartment, request.Phone);
+        if (contactError is not null) return Invalid("address", contactError);
         if (request.Fault is not null) ticket.Fault = request.Fault.Trim();
         if (request.Mechanic is not null) ticket.Mechanic = request.Mechanic.Trim();
         if (request.RisersNote is not null) ticket.RisersNote = request.RisersNote.Trim();

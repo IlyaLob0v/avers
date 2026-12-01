@@ -10,7 +10,8 @@ namespace Avers.Data;
 /// </summary>
 public static class SubscriberContracts
 {
-    public static void Save(AversDbContext db, Subscriber s, Subscriber draft, DateOnly today, string who, DateTimeOffset at)
+    public static void Save(AversDbContext db, Subscriber s, Subscriber draft, DateOnly today, string who, DateTimeOffset at,
+        Subscriber? identity = null)
     {
         using var transaction = db.Database.BeginTransaction();
         Payments.LockSubscriber(db, s.Id);
@@ -36,6 +37,7 @@ public static class SubscriberContracts
             ("ОГРН", s.Ogrn, draft.Ogrn),
             ("Юридический адрес", s.LegalAddress, draft.LegalAddress),
             ("Руководитель", s.Director, draft.Director));
+        if (identity is not null) SubscriberIdentityEdits.Apply(s, identity, changes);
         var before = s.ContractTerminated;
         s.ContractNumber = draft.ContractNumber.Trim();
         s.ContractDate = draft.ContractDate;

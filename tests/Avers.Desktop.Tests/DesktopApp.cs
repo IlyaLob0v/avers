@@ -6,6 +6,7 @@ using Avers.Desktop.ViewModels;
 using Avers.Desktop.Views;
 using Avers.Domain;
 using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
 
 namespace Avers.Desktop.Tests;
 
@@ -51,6 +52,15 @@ public sealed class DesktopApp : IDisposable
 
     public MainViewModel Vm { get; }
     public MainWindow Window { get; }
+
+    /// <summary>Другое рабочее место меняет ту же временную базу; файлы приложения пользователя не затрагиваются.</summary>
+    public void WithDb(Action<AversDbContext> action)
+    {
+        var options = new DbContextOptionsBuilder<AversDbContext>();
+        options.UseAvers(DatabaseProvider.Sqlite, $"Data Source={_databaseFile}");
+        using var context = new AversDbContext(options.Options);
+        action(context);
+    }
 
     /// <summary>Дать окну обработать привязки и отрисоваться.</summary>
     public void Pump()

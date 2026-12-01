@@ -124,6 +124,7 @@ public sealed partial class MainViewModel
 
     private void ResetWorkflows()
     {
+        ContractsScreen.ClearSearchResults();
         ClearSubscriberSelection();
         IsHouseList = true;
         HouseFilter = "";

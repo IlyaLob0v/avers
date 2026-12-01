@@ -10,7 +10,7 @@ public static class SqliteSchema
     {
         if (!db.Database.IsSqlite()) return;
         using var transaction = db.Database.BeginTransaction();
-        foreach (var table in new[] { "Houses", "Organizations", "Payments" })
+        foreach (var table in new[] { "Houses", "Organizations", "Payments", "CourtCases" })
         {
             using var command = db.Database.GetDbConnection().CreateCommand();
             command.Transaction = transaction.GetDbTransaction();

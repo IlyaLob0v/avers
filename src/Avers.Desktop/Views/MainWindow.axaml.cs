@@ -14,7 +14,7 @@ public partial class MainWindow : Window
 
     private void OnClosing(object? sender, WindowClosingEventArgs e)
     {
-        if (DataContext is MainViewModel vm && !vm.TryLeaveEdits(() => { Close(); return Task.CompletedTask; }))
+        if (DataContext is MainViewModel vm && (vm.IsSaving || !vm.TryLeaveEdits(() => { Close(); return Task.CompletedTask; })))
             e.Cancel = true;
     }
 

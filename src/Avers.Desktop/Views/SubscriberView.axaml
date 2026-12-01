@@ -59,15 +59,12 @@
       <HeaderedContentControl Classes="group">
         <HeaderedContentControl.Header>
           <DockPanel>
-            <Button DockPanel.Dock="Right" Classes="primary" Margin="0" Content="Внести оплату" Command="{Binding RecordPaymentCommand}" IsEnabled="{Binding CanEditCard}" />
-            <TextBox DockPanel.Dock="Right" Width="100" Margin="0,0,8,0" FontWeight="Normal" Text="{Binding PaymentAmount}" IsReadOnly="{Binding !CanEditCard}" PlaceholderText="{Binding ToPayText}" ToolTip.Tip="{Binding PaymentConfirmHint}" />
             <Button DockPanel.Dock="Right" Margin="0,0,8,0" FontWeight="Normal" Content="Отменить оплату" IsVisible="{Binding CanEditSettings}" Command="{Binding CancelPaymentCommand}" />
-            <StackPanel Orientation="Horizontal" Spacing="8">
-              <TextBlock VerticalAlignment="Center" Text="Оплаты за" />
-              <ComboBox MinWidth="90" FontWeight="Normal" ItemsSource="{Binding CardPaymentYears}" SelectedItem="{Binding CardPaymentYear}" />
-            </StackPanel>
+            <TextBlock VerticalAlignment="Center" Text="Оплаты абонента" />
           </DockPanel>
         </HeaderedContentControl.Header>
+        <StackPanel>
+        <views:PaymentEditorView />
         <DataGrid ItemsSource="{Binding CardPayments}" SelectedItem="{Binding SelectedCardPayment}" AutoGenerateColumns="False" IsReadOnly="True" MaxHeight="330">
           <DataGrid.Columns>
             <DataGridTextColumn Header="Месяц" Binding="{Binding Month}" Width="100" />
@@ -79,6 +76,7 @@
             <DataGridTextColumn Header="Оплатил" Binding="{Binding PayerName}" Width="*" />
           </DataGrid.Columns>
         </DataGrid>
+        </StackPanel>
       </HeaderedContentControl>
 
       <Grid ColumnDefinitions="*,*">
@@ -106,21 +104,33 @@
         <!-- Абонент и примечание -->
         <HeaderedContentControl Grid.Column="1" Classes="group" Margin="5,0,0,10" Header="Квартира и абонент">
           <StackPanel>
-            <Grid Classes="form" ColumnDefinitions="150,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto">
-              <TextBlock Text="ФИО или организация" />
-              <TextBox Grid.Column="1" Classes="cell" Text="{Binding SelectedSubscriber.FullName, Mode=OneWay}" IsReadOnly="True" />
-              <TextBlock Grid.Row="1" Text="Индекс / счёт ПЖРЭУ" />
-              <TextBox Grid.Row="1" Grid.Column="1" Classes="cell" IsReadOnly="True"
-                       Text="{Binding SelectedSubscriber.PzhreuAccount, Mode=OneWay}" />
-              <TextBlock Grid.Row="2" Text="Льгота" />
-              <ComboBox Grid.Row="2" Grid.Column="1" HorizontalAlignment="Stretch" ItemsSource="{Binding Benefits}" SelectedItem="{Binding EditBenefit}" IsEnabled="{Binding CanEditCard}" />
-              <TextBlock Grid.Row="3" Text="Расчёт с" />
-              <TextBox Grid.Row="3" Grid.Column="1" Classes="cell" Text="{Binding SelectedSubscriber.SettlementFrom, Mode=OneWay}" IsReadOnly="True" />
-              <TextBlock Grid.Row="4" Text="Долг" />
-              <TextBox Grid.Row="4" Grid.Column="1" Classes="cell" Classes.debt="{Binding HasDebt}" IsReadOnly="True" Text="{Binding DebtText, Mode=OneWay}" />
-              <TextBlock Grid.Row="5" Text="Организация, тел." />
-              <TextBox Grid.Row="5" Grid.Column="1" Classes="cell" IsReadOnly="True" Text="{Binding CardOrganizationPhones, Mode=OneWay}" />
+            <Grid Classes="form" ColumnDefinitions="150,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto">
+              <TextBlock Text="Фамилия / название" />
+              <TextBox x:Name="SubscriberLastName" Grid.Column="1" Classes="cell" Text="{Binding EditSubscriberLastName}" IsReadOnly="{Binding !CanEditCard}" />
+              <TextBlock Grid.Row="1" Text="Имя" />
+              <TextBox Grid.Row="1" Grid.Column="1" Classes="cell" Text="{Binding EditSubscriberFirstName}" IsReadOnly="{Binding !CanEditCard}" />
+              <TextBlock Grid.Row="2" Text="Отчество" />
+              <TextBox Grid.Row="2" Grid.Column="1" Classes="cell" Text="{Binding EditSubscriberPatronymic}" IsReadOnly="{Binding !CanEditCard}" />
+              <TextBlock Grid.Row="3" Text="Телефон" />
+              <TextBox x:Name="SubscriberPhone" Grid.Row="3" Grid.Column="1" Classes="cell" Text="{Binding EditSubscriberPhone}" IsReadOnly="{Binding !CanEditCard}" />
+              <TextBlock Grid.Row="4" Text="Лицевой счёт Аверса" />
+              <TextBox Grid.Row="4" Grid.Column="1" Classes="cell" Text="{Binding EditSubscriberAccount}" IsReadOnly="{Binding !CanEditCard}" />
+              <TextBlock Grid.Row="5" Text="Индекс ПЖРЭУ" />
+              <TextBox Grid.Row="5" Grid.Column="1" Classes="cell" Text="{Binding EditSubscriberPzhreuIndex}" IsReadOnly="{Binding !CanEditCard}" />
+              <TextBlock Grid.Row="6" Text="Счёт ПЖРЭУ" />
+              <TextBox Grid.Row="6" Grid.Column="1" Classes="cell" Text="{Binding EditSubscriberPzhreuAccount}" IsReadOnly="{Binding !CanEditCard}" />
+              <TextBlock Grid.Row="7" Text="Счёт ОЭК" />
+              <TextBox Grid.Row="7" Grid.Column="1" Classes="cell" Text="{Binding EditSubscriberOekAccount}" IsReadOnly="{Binding !CanEditCard}" />
+              <TextBlock Grid.Row="8" Text="Льгота" />
+              <ComboBox Grid.Row="8" Grid.Column="1" HorizontalAlignment="Stretch" ItemsSource="{Binding Benefits}" SelectedItem="{Binding EditBenefit}" IsEnabled="{Binding CanEditCard}" />
+              <TextBlock Grid.Row="9" Text="Расчёт с" />
+              <TextBox Grid.Row="9" Grid.Column="1" Classes="cell" Text="{Binding SelectedSubscriber.SettlementFrom, Mode=OneWay}" IsReadOnly="True" />
+              <TextBlock Grid.Row="10" Text="Долг" />
+              <TextBox Grid.Row="10" Grid.Column="1" Classes="cell" Classes.debt="{Binding HasDebt}" IsReadOnly="True" Text="{Binding DebtText, Mode=OneWay}" />
+              <TextBlock Grid.Row="11" Text="Организация, тел." />
+              <TextBox Grid.Row="11" Grid.Column="1" Classes="cell" IsReadOnly="True" Text="{Binding CardOrganizationPhones, Mode=OneWay}" />
             </Grid>
+            <Button Margin="0,8,0,0" HorizontalAlignment="Left" Classes="primary" Content="Сохранить карточку" Command="{Binding SaveCardCommand}" IsVisible="{Binding CanEditCard}" />
             <TextBlock Classes="legend" Margin="0,8,0,4" Text="Примечание" />
             <TextBox Classes="cell" MinHeight="52" AcceptsReturn="True" TextWrapping="Wrap" VerticalContentAlignment="Top"
                      Text="{Binding EditNotes}" IsReadOnly="{Binding !CanEditCard}" />

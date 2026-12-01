@@ -8,6 +8,31 @@ namespace Avers.Desktop.Tests;
 
 public class WorkflowNetworkTests
 {
+    [AvaloniaFact]
+    public async Task LateReloadReply_DoesNotApplyPreviousUsersSnapshot()
+    {
+        await using var server = new ServerModeTests.SharedServer();
+        using var delay = new ServerModeTests.ResponseDelayHandler(server.Server.CreateHandler(), "/api/desktop/snapshot");
+        using var client = new HttpClient(delay) { BaseAddress = new Uri("http://localhost/") };
+        var vm = App.CreateMainViewModel(new ServerStore(client));
+        await SignIn(vm, "admin");
+        vm.SearchMode = SearchMode.Account;
+        vm.FindQuery = DemoSeeder.StartAccount;
+        await vm.FindCommand.ExecuteAsync(null);
+        vm.EditNotes = "Сохранение перед сменой пользователя";
+        delay.PauseNext();
+        var save = vm.SaveCardCommand.ExecuteAsync(null);
+        await delay.ResponseReady.Task.WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
+        vm.LogoutCommand.Execute(null);
+        await SignIn(vm, "lawyer");
+        delay.Release();
+        await save;
+        Assert.Equal(UserRole.Lawyer, vm.User?.Role);
+        Assert.Empty(vm.Mechanics);
+        Assert.All(vm.HousesOnStreet, house => Assert.Empty(house.TechFloorKey));
+        Assert.DoesNotContain("Карточка Иванова", vm.Status);
+    }
+
     [AvaloniaTheory]
     [InlineData(false)]
     [InlineData(true)]

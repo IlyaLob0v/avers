@@ -72,7 +72,8 @@ public sealed record CreateTicketRequest(
     string? RisersNote = null);
 
 /// <summary>
-/// Изменить заявку. Незаполненное поле не меняется. Без <see cref="Status"/> заполненное «что произведено» закрывает заявку;
+/// Изменить заявку. Отсутствующее поле (null) не меняется; пустые подъезд, квартира и телефон очищают значение.
+/// Без <see cref="Status"/> заполненное «что произведено» закрывает заявку;
 /// с ним состояние ставится как указано. <see cref="DoneDate"/> — когда работа сделана (для выполненной; по умолчанию сегодня).
 /// </summary>
 public sealed record UpdateTicketRequest(
@@ -82,7 +83,14 @@ public sealed record UpdateTicketRequest(
     string? Kind = null,
     string? Status = null,
     string? RisersNote = null,
-    DateOnly? DoneDate = null);
+    DateOnly? DoneDate = null,
+    int? HouseId = null,
+    string? Section = null,
+    string? Apartment = null,
+    string? Phone = null);
+
+/// <summary>Адрес и контакт заявителя при исправлении принятой заявки; карточка абонента не изменяется.</summary>
+public sealed record TicketContactRequest(int HouseId, string Section, string Apartment, string Phone);
 
 /// <summary>Заявки за месяц года: принято, выполнено, осталось открытыми.</summary>
 public sealed record TicketMonthDto(int Year, int Month, int Accepted, int Done, int Open);

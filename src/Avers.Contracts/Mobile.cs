@@ -2,9 +2,11 @@ namespace Avers.Contracts;
 
 /// <summary>Краткая заявка дома для механика, без контактов, договора и расчётов абонента.</summary>
 public sealed record MobileTicketDto(int Id, int Number, DateOnly Date, string Section, string Apartment,
-    string KindTitle, string Fault, string Mechanic, string StatusTitle, DateOnly DueDate)
+    string KindTitle, string Fault, string Mechanic, string StatusTitle, DateOnly? DueDate, string Source = "Ads")
 {
     public string Responsible => string.IsNullOrWhiteSpace(Mechanic) ? "Не назначен" : Mechanic;
+    public string Reference => Source == "Intercom" ? $"Домофон № {Number}" : $"АДС № {Number}";
+    public string DueText => DueDate is { } date ? $"До {date:dd.MM.yyyy}" : "Срок не указан";
 }
 
 public sealed record MobileTicketListDto(int Total, List<MobileTicketDto> Items);

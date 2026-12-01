@@ -30,6 +30,8 @@ public static class SubscriberEndpoints
         api.MapGet("/subscribers/{id:int}", Card).LogsView("Карточка абонента", AccessLogFilter.Subscriber("id"));
         api.MapGet("/subscribers/{id:int}/payments", Payments).LogsView("Оплаты абонента", AccessLogFilter.Subscriber("id"));
         api.MapGet("/subscribers/{id:int}/jack-payments", Archive).LogsView("Исходные операции JACK", AccessLogFilter.Subscriber("id"));
+        api.MapGet("/subscribers/{id:int}/court-cases", (int id, AversDbContext db) => TypedResults.Ok(CourtCases.Load(db, id)))
+            .RequireAuthorization(Policies.LegalView).LogsView("История судебных дел", AccessLogFilter.Subscriber("id"));
         api.MapPost("/subscribers/{id:int}/payments", PaymentEndpoints.Record).RequireAuthorization(Policies.PaymentsCreate).AllowPilotWrite();
         api.MapPost("/subscribers/{id:int}/court-cases", (int id, CourtCaseRequest r, ClaimsPrincipal u, AversDbContext db, TimeProvider t) =>
             ApartmentEndpoints.SaveCourtCase(id, 0, r, u, db, t)).RequireAuthorization(Policies.CourtCasesEdit);
@@ -48,13 +50,13 @@ public static class SubscriberEndpoints
 
     private static async Task<Results<Ok<Debts>, ValidationProblem>> DebtPage(AversDbContext db, TimeProvider time, CancellationToken ct,
         decimal debtFrom = 0, int unpaidFrom = 0, string address = "", bool? hasCase = null, bool? isLegalEntity = null,
-        int offset = 0, bool all = false)
+        int offset = 0, bool all = false, bool courtHistory = false)
     {
         if (debtFrom < 0 || unpaidFrom < 0 || offset < 0 || address.Length > 200)
             return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["filter"] = ["Проверьте условия отбора должников."] });
         await using var transaction = db.Database.IsNpgsql()
             ? await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, ct) : null;
-        var page = await Debts.LoadAsync(db, time.Today(), new(debtFrom, unpaidFrom, address, hasCase, isLegalEntity), offset, all, ct);
+        var page = await Debts.LoadAsync(db, time.Today(), new(debtFrom, unpaidFrom, address, hasCase, isLegalEntity, courtHistory), offset, all, ct);
         if (transaction is not null) await transaction.CommitAsync(ct);
         return TypedResults.Ok(page);
     }

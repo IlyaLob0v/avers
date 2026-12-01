@@ -1,0 +1,33 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Avers.Desktop.ViewModels"
+             x:Class="Avers.Desktop.Views.PaymentEditorView" x:DataType="vm:MainViewModel">
+  <StackPanel Margin="0,6,0,8" Spacing="6">
+    <WrapPanel Orientation="Horizontal">
+      <StackPanel Margin="0,0,8,6"><TextBlock Classes="hint" Text="Год начисления" />
+        <ComboBox MinWidth="90" ItemsSource="{Binding CardPaymentYears}" SelectedItem="{Binding CardPaymentYear}" />
+      </StackPanel>
+      <StackPanel Margin="0,0,8,6"><TextBlock Classes="hint" Text="Месяц начисления" />
+        <ComboBox MinWidth="150" ItemsSource="{Binding CardPayments}" SelectedItem="{Binding SelectedCardPayment}">
+          <ComboBox.ItemTemplate><DataTemplate x:DataType="vm:CardPaymentRow"><TextBlock Text="{Binding Month}" /></DataTemplate></ComboBox.ItemTemplate>
+        </ComboBox>
+      </StackPanel>
+      <StackPanel Margin="0,0,8,6"><TextBlock Classes="hint" Text="Сумма, ₽" />
+        <TextBox Width="115" Text="{Binding PaymentAmount}" PlaceholderText="{Binding ToPayText}" IsReadOnly="{Binding !CanEditCard}" />
+      </StackPanel>
+      <StackPanel Margin="0,0,8,6"><TextBlock Classes="hint" Text="Дата оплаты" />
+        <TextBox x:Name="PaymentDate" Width="115" Text="{Binding PaymentDate}" IsReadOnly="{Binding !CanEditCard}" />
+      </StackPanel>
+      <StackPanel Margin="0,0,8,6"><TextBlock Classes="hint" Text="Источник" />
+        <TextBox x:Name="PaymentSource" Width="130" Text="{Binding PaymentSource}" IsReadOnly="{Binding !CanEditCard}" />
+      </StackPanel>
+      <StackPanel Margin="0,0,8,6"><TextBlock Classes="hint" Text="Плательщик, если другой" />
+        <TextBox x:Name="PaymentPayer" Width="225" Text="{Binding PaymentPayerName}" PlaceholderText="пусто — сам абонент" IsReadOnly="{Binding !CanEditCard}" />
+      </StackPanel>
+      <Button Classes="primary" VerticalAlignment="Bottom" Margin="0,0,0,6" Content="Внести оплату" Command="{Binding RecordPaymentCommand}" IsEnabled="{Binding CanEditCard}" />
+    </WrapPanel>
+    <TextBlock Classes="hint" Text="{Binding PaymentTargetHint}" TextWrapping="Wrap" />
+    <TextBlock Classes="hint" Text="{Binding PaymentConfirmHint}" TextWrapping="Wrap" />
+    <TextBlock Text="{Binding PaymentStatus}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+  </StackPanel>
+</UserControl>

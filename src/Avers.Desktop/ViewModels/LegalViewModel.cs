@@ -24,16 +24,32 @@ public sealed partial class LegalViewModel(MainViewModel shell) : ObservableObje
 
     public ObservableCollection<DebtorRow> Debtors { get; } = [];
 
-    [ObservableProperty] private DebtorRow? _selectedDebtor;
+    private DebtorRow? _selectedDebtor;
+    private bool _reloadingDebtors;
+    public DebtorRow? SelectedDebtor
+    {
+        get => _selectedDebtor;
+        set
+        {
+            if (ReferenceEquals(_selectedDebtor, value)) return;
+            if (!_reloadingDebtors && !shell.TryLeaveEdits(() => { SelectedDebtor = value; return Task.CompletedTask; }))
+            {
+                OnPropertyChanged();
+                return;
+            }
+            if (SetProperty(ref _selectedDebtor, value)) OnSelectedDebtorChanged(value);
+        }
+    }
     [ObservableProperty] private string _claimText = "";
 
-    partial void OnSelectedDebtorChanged(DebtorRow? value)
+    private void OnSelectedDebtorChanged(DebtorRow? value)
     {
         OnPropertyChanged(nameof(CanUsePersonTemplates));
         OnPropertyChanged(nameof(PackageTitle));
         OnPropertyChanged(nameof(PackageExplanation));
         BuildClaim();
-        BindCourtCase();
+        ResetCourtCases();
+        _ = LoadCourtCasesAsync();
         _ = LoadDocumentsAsync();
     }
 
@@ -46,17 +62,33 @@ public sealed partial class LegalViewModel(MainViewModel shell) : ObservableObje
     public IReadOnlyList<string> CaseFilters { get; } = ["Любые", "Есть приказ", "Нет приказа"];
     public IReadOnlyList<string> ClientFilters { get; } = ["Все", "Физлица", "Юрлица"];
 
-    [ObservableProperty] private string _debtFrom = "";
-    [ObservableProperty] private string _unpaidFrom = "";
-    [ObservableProperty] private string _addressFilter = "";
-    [ObservableProperty] private string _caseFilter = "Любые";
-    [ObservableProperty] private string _clientFilter = "Все";
-
-    partial void OnDebtFromChanged(string value) => FilterDebtors();
-    partial void OnUnpaidFromChanged(string value) => FilterDebtors();
-    partial void OnAddressFilterChanged(string value) => FilterDebtors();
-    partial void OnCaseFilterChanged(string value) => FilterDebtors();
-    partial void OnClientFilterChanged(string value) => FilterDebtors();
+    private string _debtFrom = "", _unpaidFrom = "", _addressFilter = "", _caseFilter = "Любые", _clientFilter = "Все";
+    private bool _showCourtHistory;
+    public string DebtFrom { get => _debtFrom; set => SetFilter(ref _debtFrom, value, v => DebtFrom = v); }
+    public string UnpaidFrom { get => _unpaidFrom; set => SetFilter(ref _unpaidFrom, value, v => UnpaidFrom = v); }
+    public string AddressFilter { get => _addressFilter; set => SetFilter(ref _addressFilter, value, v => AddressFilter = v); }
+    public string CaseFilter { get => _caseFilter; set => SetFilter(ref _caseFilter, value, v => CaseFilter = v); }
+    public string ClientFilter { get => _clientFilter; set => SetFilter(ref _clientFilter, value, v => ClientFilter = v); }
+    public bool ShowCourtHistory
+    {
+        get => _showCourtHistory;
+        set
+        {
+            SetFilter(ref _showCourtHistory, value, v => ShowCourtHistory = v);
+            OnPropertyChanged(nameof(JournalTitle));
+        }
+    }
+    public string JournalTitle => ShowCourtHistory ? "История судебных дел" : "Должники";
+    private void SetFilter<T>(ref T field, T value, Action<T> retry, [System.Runtime.CompilerServices.CallerMemberName] string? name = null)
+    {
+        if (EqualityComparer<T>.Default.Equals(field, value)) return;
+        if (!shell.TryLeaveEdits(() => { retry(value); return Task.CompletedTask; }))
+        {
+            OnPropertyChanged(name);
+            return;
+        }
+        if (SetProperty(ref field, value, name)) FilterDebtors();
+    }
 
     public string DebtorsCountText => IsLoadingDebtors ? "Загрузка…" : _totalCount == 0
         ? "Должников: 0" : $"{_offset + 1}–{_offset + Debtors.Count} из {_totalCount}";
@@ -67,7 +99,7 @@ public sealed partial class LegalViewModel(MainViewModel shell) : ObservableObje
         decimal.TryParse(DebtFrom.Trim(), System.Globalization.NumberStyles.Number, MainViewModel.Ru, out var sum) ? Math.Max(0, sum) : 0,
         int.TryParse(UnpaidFrom.Trim(), out var months) ? Math.Max(0, months) : 0,
         AddressFilter.Trim(), CaseFilter switch { "Есть приказ" => true, "Нет приказа" => false, _ => null },
-        ClientFilter switch { "Физлица" => false, "Юрлица" => true, _ => null });
+        ClientFilter switch { "Физлица" => false, "Юрлица" => true, _ => null }, ShowCourtHistory);
 
     partial void OnIsLoadingDebtorsChanged(bool value) => NotifyPaging();
 
@@ -92,6 +124,7 @@ public sealed partial class LegalViewModel(MainViewModel shell) : ObservableObje
 
     internal async Task LoadPageAsync(int offset = 0)
     {
+        if (!_savingCourtCase && !shell.TryLeaveEdits(() => LoadPageAsync(offset))) return;
         var version = ++_requestVersion;
         _pageCancellation?.Cancel();
         var cancellation = new CancellationTokenSource();
@@ -105,9 +138,15 @@ public sealed partial class LegalViewModel(MainViewModel shell) : ObservableObje
             var houses = shell.Houses.ToDictionary(h => h.Id);
             _offset = page.Offset;
             _totalCount = page.TotalCount;
-            Debtors.Clear();
-            foreach (var d in page.Debtors) Debtors.Add(new DebtorRow(d, houses[d.HouseId]));
-            SelectedDebtor = Debtors.FirstOrDefault(d => d.SubscriberId == keep) ?? Debtors.FirstOrDefault();
+            _caseSelectionToRestore = SelectedCourtCase;
+            _reloadingDebtors = true;
+            try
+            {
+                Debtors.Clear();
+                foreach (var d in page.Debtors) Debtors.Add(new DebtorRow(d, houses[d.HouseId]));
+                SelectedDebtor = Debtors.FirstOrDefault(d => d.SubscriberId == keep) ?? Debtors.FirstOrDefault();
+            }
+            finally { _reloadingDebtors = false; _caseSelectionToRestore = null; }
         }
         catch (StoreException e)
         {
@@ -141,7 +180,9 @@ public sealed partial class LegalViewModel(MainViewModel shell) : ObservableObje
         _pageCancellation?.Cancel();
         _offset = _totalCount = 0;
         Debtors.Clear();
-        SelectedDebtor = null;
+        _reloadingDebtors = true;
+        try { SelectedDebtor = null; }
+        finally { _reloadingDebtors = false; }
         IsLoadingDebtors = false;
         NotifyPaging();
     }
@@ -221,10 +262,10 @@ public sealed partial class LegalViewModel(MainViewModel shell) : ObservableObje
 
     public bool CanEditCourtCases => shell.User is { } u && RoleCatalog.Can(u.Role, AppModule.Legal, out var level) && level == RoleCatalog.AccessLevel.Edit;
 
-    /// <summary>Последнее дело выбранного должника в полях формы; нет дела — пустая форма для нового.</summary>
+    /// <summary>Выбранное дело в редакторах; нет дела — пустая форма для нового.</summary>
     private void BindCourtCase()
     {
-        var c = SelectedDebtor?.CourtCase;
+        var c = SelectedCourtCase;
         _caseId = c?.Id ?? 0;
         CaseOrder = c?.OrderNumber ?? "";
         CaseDate = c?.OrderDate.ToString("dd.MM.yyyy") ?? "";
@@ -236,63 +277,93 @@ public sealed partial class LegalViewModel(MainViewModel shell) : ObservableObje
         CaseWritDate = c?.WritSentDate?.ToString("dd.MM.yyyy") ?? "";
         CaseReceipts = c?.Receipts ?? "";
         CaseNotes = c?.Notes ?? "";
+        _isNewCourtCaseDraft = false;
+        _caseRevision = c?.Revision ?? 0;
+        _courtCaseBaseline = CaptureCourtCase();
     }
 
     [RelayCommand]
     private void NewCourtCase()
     {
         if (SelectedDebtor is not { } d) return;
+        if (!shell.TryLeaveEdits(() => { NewCourtCase(); return Task.CompletedTask; })) return;
         _caseId = 0;
+        _caseRevision = 0;
+        _caseBeforeNew = SelectedCourtCase;
+        _selectedCourtCase = null;
+        OnPropertyChanged(nameof(SelectedCourtCase));
         CaseOrder = CaseCourt = CaseStatus = CaseDuty = CaseWritTo = CaseWritDate = CaseReceipts = CaseNotes = "";
         CaseDate = shell.Today.ToString("dd.MM.yyyy");
         CaseAmount = d.Debt.ToString("0.00", MainViewModel.Ru);
+        _isNewCourtCaseDraft = true;
         shell.Status = $"Новое дело для {d.FullName}: заполните и нажмите «Сохранить дело».";
     }
 
     [RelayCommand]
-    private async Task SaveCourtCase()
+    private async Task SaveCourtCase() => await SaveCourtCaseEditsAsync();
+
+    internal async Task<bool> SaveCourtCaseEditsAsync()
     {
-        if (SelectedDebtor is not { } d || !CanEditCourtCases) return;
+        if (SelectedDebtor is not { } d)
+        {
+            shell.Status = "Выберите абонента в списке должников или в истории судебных дел.";
+            return false;
+        }
+        if (!CanEditCourtCases || _savingCourtCase) return false;
         if (!MainViewModel.TryParseDate(CaseDate, out var date) || date is null)
         {
             shell.Status = "Дата приказа — в виде дд.мм.гггг.";
-            return;
+            return false;
         }
         if (!decimal.TryParse(CaseAmount.Trim(), System.Globalization.NumberStyles.Number, MainViewModel.Ru, out var amount))
         {
             shell.Status = "Сумма — в рублях, например 475 или 475,50.";
-            return;
+            return false;
         }
         var duty = 0m;
         if (CaseDuty.Trim() != "" && !decimal.TryParse(CaseDuty.Trim(), System.Globalization.NumberStyles.Number, MainViewModel.Ru, out duty))
         {
             shell.Status = "Госпошлина — в рублях, например 200 или 200,50.";
-            return;
+            return false;
         }
         if (!MainViewModel.TryParseDate(CaseWritDate, out var writDate))
         {
             shell.Status = "Дата направления листа — в виде дд.мм.гггг.";
-            return;
+            return false;
         }
-        await shell.Save(async () =>
+        _savingCourtCase = true;
+        var user = shell.User;
+        var module = shell.Module;
+        var saved = false;
+        try
         {
-            await shell.Store.SaveCourtCaseAsync(d.SubscriberId, new CourtCase
+            await shell.Save(async () =>
             {
-                Id = _caseId,
-                OrderNumber = CaseOrder,
-                OrderDate = date.Value,
-                Court = CaseCourt,
-                Amount = amount,
-                Status = CaseStatus,
-                StateDuty = duty,
-                WritSentTo = CaseWritTo,
-                WritSentDate = writDate,
-                Receipts = CaseReceipts,
-                Notes = CaseNotes
+                await shell.Store.SaveCourtCaseAsync(d.SubscriberId, new CourtCase
+                {
+                    Id = _caseId,
+                    Revision = _caseRevision,
+                    OrderNumber = CaseOrder,
+                    OrderDate = date.Value,
+                    Court = CaseCourt,
+                    Amount = amount,
+                    Status = CaseStatus,
+                    StateDuty = duty,
+                    WritSentTo = CaseWritTo,
+                    WritSentDate = writDate,
+                    Receipts = CaseReceipts,
+                    Notes = CaseNotes
+                });
+                saved = true;
+                if (shell.User != user || shell.Module != module || SelectedDebtor != d) return;
+                _isNewCourtCaseDraft = false;
+                _courtCaseBaseline = CaptureCourtCase();
+                await LoadPageAsync(_offset);
+                shell.Status = $"Дело {d.FullName} сохранено.";
             });
-            await shell.LoadDebtsAsync();
-            shell.Status = $"Дело {d.FullName} сохранено.";
-        });
+        }
+        finally { _savingCourtCase = false; }
+        return saved;
     }
 
     [ObservableProperty] private bool _packageDebtNote = true;
@@ -398,10 +469,13 @@ public sealed partial class LegalViewModel(MainViewModel shell) : ObservableObje
         await OpenApplication("заявление-на-приказ", "заявление на приказ", s => CourtOrderApplication.Text(s, date));
     }
 
-    /// <summary>Заявление в ОСП в Word по последнему судебному делу должника.</summary>
+    /// <summary>Заявление в ОСП в Word по выбранному судебному делу.</summary>
     [RelayCommand]
-    private Task PrintEnforcement() =>
-        OpenApplication("заявление-в-осп", "заявление в ОСП", s => EnforcementApplication.Text(s, SelectedDebtor?.CourtCase));
+    private Task PrintEnforcement()
+    {
+        var courtCase = SelectedCourtCase;
+        return OpenApplication("заявление-в-осп", "заявление в ОСП", s => EnforcementApplication.Text(s, courtCase));
+    }
 
     private async Task OpenApplication(string file, string title, Func<Subscriber, (string[] Header, string Title, string[] Body)> text)
     {

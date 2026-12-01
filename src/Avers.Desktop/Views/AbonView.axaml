@@ -155,33 +155,25 @@
             </Border>
             <HeaderedContentControl Classes="group" Header="{Binding PaymentsCaption}">
               <StackPanel>
-                <Grid ColumnDefinitions="*,*,*,*" Margin="0,10,0,0">
+                <TextBlock Classes="hint" Text="Итоги за все годы по начислениям до текущего месяца; ниже — платежи выбранного года." TextWrapping="Wrap" />
+                <Grid ColumnDefinitions="*,*,*" Margin="0,10,0,0">
                   <StackPanel>
-                    <TextBlock Classes="hint" Text="Всего должен" />
+                    <TextBlock Classes="hint" Text="Начислено к сроку" />
                     <TextBlock Classes="total" Text="{Binding ChargedText}" />
                   </StackPanel>
                   <StackPanel Grid.Column="1">
-                    <TextBlock Classes="hint" Text="Оплачено" />
+                    <TextBlock Classes="hint" Text="Оплачено к сроку" />
                     <TextBlock Classes="total ok" Text="{Binding PaidText}" />
                   </StackPanel>
                   <StackPanel Grid.Column="2">
-                    <TextBlock Classes="hint" Text="Долг за год" />
+                    <TextBlock Classes="hint" Text="Общий долг" />
                     <TextBlock Classes="total" Classes.debt="{Binding HasDebt}" Text="{Binding DebtText}" />
                   </StackPanel>
-                  <StackPanel Grid.Column="3">
-                    <TextBlock Classes="hint" Text="К внесению" />
-                    <TextBox Text="{Binding PaymentAmount}" PlaceholderText="{Binding ToPayText}" IsReadOnly="{Binding !CanEditCard}" FontSize="15" FontWeight="SemiBold" MinHeight="30" />
-                  </StackPanel>
                 </Grid>
+                <views:PaymentEditorView />
                 <WrapPanel Orientation="Horizontal" Margin="0,10,0,0">
-                  <Button Classes="primary" Content="Внести оплату" Command="{Binding RecordPaymentCommand}"
-                          IsEnabled="{Binding CanEditCard}" />
                   <Button Content="Печать документов" Command="{Binding GoCommand}" CommandParameter="{x:Static d:AppModule.Print}" />
-                  <TextBlock Classes="hint" VerticalAlignment="Center" Margin="8,0,0,0" TextWrapping="Wrap"
-                             Text="{Binding PaymentConfirmHint, StringFormat='{}{0} ФИО на печати полностью.'}" MaxWidth="420" />
                 </WrapPanel>
-                <TextBlock Text="{Binding PaymentStatus}" Margin="0,6,0,0" TextWrapping="Wrap"
-                           AutomationProperties.LiveSetting="Polite" />
                 <DataGrid ItemsSource="{Binding PaymentRows}" AutoGenerateColumns="False" Height="172" IsReadOnly="True" FrozenColumnCount="1" Margin="0,10,0,0">
                   <DataGrid.Columns>
                     <DataGridTextColumn Header="" Binding="{Binding Title}" Width="84" MinWidth="84" />

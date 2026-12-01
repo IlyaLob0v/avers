@@ -83,8 +83,8 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty] private string? _connectionWarning;
     [ObservableProperty] private AppUser? _user;
     [ObservableProperty] private AppModule _module = AppModule.Desktop;
-    [ObservableProperty] private Street? _selectedStreet;
-    [ObservableProperty] private House? _selectedHouse;
+    private Street? _selectedStreet;
+    private House? _selectedHouse;
     [ObservableProperty] private Subscriber? _selectedSubscriber;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(SearchByAddress))]
     private SearchMode _searchMode = SearchMode.Address;
@@ -97,7 +97,7 @@ public sealed partial class MainViewModel : ObservableObject
     private IReadOnlyList<SubscriberMatch> _searchMatches = [];
     [ObservableProperty] private SubscriberMatch? _selectedSearchMatch;
     [ObservableProperty] private string _paymentStatus = "";
-    [ObservableProperty] private string _status = "Готово.";
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(StatusText))] private string _status = "Готово.";
     public bool HasSearchMatches => SearchMatches.Count > 0;
     public bool HasSelectedSubscriber => SelectedSubscriber is not null;
     public bool SearchByAddress => SearchMode == SearchMode.Address;
@@ -144,10 +144,10 @@ public sealed partial class MainViewModel : ObservableObject
     public string DebtText => Money(SelectedSubscriber is null ? 0 : Billing.Debt(DuePayments));
     public bool HasDebt => SelectedSubscriber is not null && Billing.Debt(DuePayments) > 0;
     private List<YearPayment> DuePayments => Billing.Due(SelectedSubscriber?.Payments ?? [], _today);
-    public string ToPayText => SelectedSubscriber?.Payments.FirstOrDefault(p => p.Year == _today.Year && p.Month == _today.Month) is { } p
+    public string ToPayText => SelectedCardPayment?.Payment is { } p
         ? Money(p.Tariff)
         : "";
-    public string PaymentsCaption => $"Платежи {_today.Year} · тариф / отв. / сумма / дата опл.";
+    public string PaymentsCaption => $"Платежи {CardPaymentYear ?? _today.Year} · тариф / источник / сумма / дата опл.";
     public string HouseCaption => SelectedHouse is null ? "" : SelectedHouse.AddressLine;
     public string HouseStats => SelectedHouse is null ? "" :
         $"{SelectedHouse.Floors} этажей · {SelectedHouse.Entrances} подъезда · {SelectedHouse.Risers} стояков · {SelectedHouse.Apartments} кв. · зона {SelectedHouse.Zone} · {(SelectedHouse.Serviced ? "на обслуживании" : "снят")} · индекс {SelectedHouse.PzhreuIndex} · счёт {SelectedHouse.PzhreuAccount}";
@@ -168,7 +168,16 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     /// <summary>Перечитать данные после записи: своя запись и чужие изменения в общей базе.</summary>
-    internal async Task ReloadAsync() => await Apply(await _store.LoadAsync(User!), User!);
+    internal async Task ReloadAsync()
+    {
+        var user = User;
+        if (user is null) return;
+        var snapshot = await _store.LoadAsync(user);
+        if (User != user) return;
+        _isReloading = true;
+        try { await Apply(snapshot, user); }
+        finally { _isReloading = false; }
+    }
 
     private async Task Apply(AversSnapshot data, AppUser user)
     {
@@ -197,6 +206,7 @@ public sealed partial class MainViewModel : ObservableObject
         foreach (var m in data.Materials) Materials.Add(m);
         PhonebookScreen.Organizations.Clear();
         foreach (var o in data.Organizations) PhonebookScreen.Organizations.Add(o);
+        PhonebookScreen.RefreshEntries();
 
         RefreshTotals();
 
@@ -418,9 +428,9 @@ public sealed partial class MainViewModel : ObservableObject
         }
     }
 
-    partial void OnSelectedStreetChanged(Street? value)
+    private void OnSelectedStreetChanged(Street? value)
     {
-        PhonebookScreen.StreetName = value?.Name ?? "";
+        PhonebookScreen.BindStreet(value);
         RefreshHouses();
         SelectedHouse = HousesOnStreet.FirstOrDefault();
     }
@@ -430,11 +440,11 @@ public sealed partial class MainViewModel : ObservableObject
 
     partial void OnFindApartmentChanged(string value) => TicketsScreen.ClearRepeatCallTickets();
 
-    partial void OnSelectedHouseChanged(House? value)
+    private void OnSelectedHouseChanged(House? value)
     {
         _ = LoadReaderTicketsAsync();
         TicketsScreen.ClearRepeatCallTickets();
-        PhonebookScreen.EditHouse = value;
+        PhonebookScreen.BindHouse(value);
         EditFaultFix = value?.OpenFaultPlannedFix?.ToString("dd.MM.yyyy") ?? "";
         BindHouseEditBaseline();
         if (!_holdRefresh)
@@ -518,12 +528,13 @@ public sealed partial class MainViewModel : ObservableObject
     private void RebuildPayments()
     {
         PaymentRows.Clear();
-        var pays = SelectedSubscriber?.Payments.Where(p => p.Year == _today.Year).OrderBy(p => p.Month).ToList() ?? [];
-        PaymentRows.Add(new PaymentGridRow("Тариф", pays.Select(p => p.Tariff.ToString("N2")).ToArray()));
-        PaymentRows.Add(new PaymentGridRow("Отв.", pays.Select(p => p.Source ?? "").ToArray()));
-        PaymentRows.Add(new PaymentGridRow("Сумма", pays.Select(p => p.Amount is null ? "" : p.Amount.Value.ToString("N2")).ToArray()));
-        PaymentRows.Add(new PaymentGridRow("Дата опл.", pays.Select(p => p.PaidAt is null ? "" : p.PaidAt.Value.ToString("dd.MM")).ToArray()));
-        PaymentRows.Add(new PaymentGridRow("Внёс", pays.Select(p => p.RecordedBy ?? "").ToArray()));
+        var pays = Enumerable.Range(1, 12).Select(month => SelectedSubscriber?.Payments
+            .FirstOrDefault(p => p.Year == (CardPaymentYear ?? _today.Year) && p.Month == month)).ToList();
+        PaymentRows.Add(new PaymentGridRow("Тариф", pays.Select(p => p?.Tariff.ToString("N2") ?? "").ToArray()));
+        PaymentRows.Add(new PaymentGridRow("Источник", pays.Select(p => p?.Source ?? "").ToArray()));
+        PaymentRows.Add(new PaymentGridRow("Сумма", pays.Select(p => p?.Amount?.ToString("N2") ?? "").ToArray()));
+        PaymentRows.Add(new PaymentGridRow("Дата опл.", pays.Select(p => p?.PaidAt?.ToString("dd.MM") ?? "").ToArray()));
+        PaymentRows.Add(new PaymentGridRow("Внёс", pays.Select(p => p?.RecordedBy ?? "").ToArray()));
     }
 
     [RelayCommand]
@@ -692,7 +703,7 @@ public sealed partial class MainViewModel : ObservableObject
             PaymentStatus = Status = "Нет права вносить оплату.";
             return;
         }
-        if (HasHouseEdits || HasCardEdits)
+        if (HasHouseEdits || HasCardEdits || HasSubscriberIdentityEdits)
         {
             PaymentStatus = Status = "Сохраните или отмените правки карточки и дома перед внесением оплаты.";
             return;
@@ -700,11 +711,31 @@ public sealed partial class MainViewModel : ObservableObject
         var key = (user.Id, subscriber.Id);
         if (!_paymentsAwaitingConfirmation.TryGetValue(key, out var request))
         {
-            var target = subscriber.Payments.Where(p => p.Year == _today.Year && p.Amount is null)
-                .OrderBy(p => p.Month).FirstOrDefault();
+            var target = SelectedCardPayment?.Payment;
+            if (target is not null && !subscriber.Payments.Any(p => p.Id == target.Id)) target = null;
             if (target is null)
             {
-                PaymentStatus = Status = $"За {_today.Year} нет неоплаченных начислений.";
+                PaymentStatus = Status = "Выберите год и месяц начисления для оплаты.";
+                return;
+            }
+            if (target.Amount is not null)
+            {
+                PaymentStatus = Status = $"Месяц {target.Month:00}.{target.Year} уже оплачен. Выберите неоплаченный месяц.";
+                return;
+            }
+            if (target.Year is < 2000 or > 2100)
+            {
+                PaymentStatus = Status = "Ввод оплат доступен за 2000–2100 годы; ранние операции просматривайте в архиве JACK.";
+                return;
+            }
+            if (!TryParseDate(PaymentDate, out var paidAt) || paidAt > _today || paidAt?.Year < 2000)
+            {
+                PaymentStatus = Status = "Дата оплаты — дд.мм.гггг, с 2000 года и не позже сегодняшней.";
+                return;
+            }
+            if (PaymentSource.Trim().Length > 40 || PaymentPayerName.Trim().Length > 250)
+            {
+                PaymentStatus = Status = "Источник — до 40 символов, плательщик — до 250.";
                 return;
             }
             var sum = target.Tariff;
@@ -714,7 +745,9 @@ public sealed partial class MainViewModel : ObservableObject
                 PaymentStatus = Status = "Сумма оплаты — число с точностью до копеек, например 150 или 150,50.";
                 return;
             }
-            var pending = (subscriber.Id, target.Year, target.Month, sum);
+            var draft = new RecordPaymentRequest(target.Year, target.Month, sum, paidAt ?? _today,
+                PaymentSource.Trim(), PaymentPayerName.Trim());
+            var pending = (subscriber.Id, draft);
             if (sum >= PaymentConfirmFrom && _paymentToConfirm != pending)
             {
                 _paymentToConfirm = pending;
@@ -722,34 +755,44 @@ public sealed partial class MainViewModel : ObservableObject
                 return;
             }
             _paymentToConfirm = null;
-            request = new RecordPaymentRequest(target.Year, target.Month, sum, OperationId: Guid.NewGuid());
+            request = draft with { OperationId = Guid.NewGuid() };
         }
 
-        PaymentDto paid;
+        BeginWrite();
         try
         {
-            paid = await _store.RecordPaymentAsync(subscriber.Id, request, user);
-        }
-        catch (StoreException e)
-        {
-            if (e.OutcomeUnknown)
-                _paymentsAwaitingConfirmation[key] = request;
-            PaymentStatus = Status = _paymentsAwaitingConfirmation.ContainsKey(key)
-                ? $"Подтверждение оплаты за {request.Month:00}.{request.Year}, л/с {subscriber.Account}, не получено. «Внести оплату» повторит ту же операцию. {e.Message}"
-                : e.Message;
-            return;
-        }
-        _paymentsAwaitingConfirmation.Remove(key);
-        var result = $"Внесена оплата {paid.Amount:N2} ₽ за {Months[paid.Month - 1]} {paid.Year}.";
-        PaymentStatus = Status = result;
-        try
-        {
-            await ReloadAsync();
+            PaymentDto paid;
+            try
+            {
+                paid = await _store.RecordPaymentAsync(subscriber.Id, request, user);
+            }
+            catch (StoreException e)
+            {
+                if (e.OutcomeUnknown)
+                    _paymentsAwaitingConfirmation[key] = request;
+                PaymentStatus = Status = _paymentsAwaitingConfirmation.ContainsKey(key)
+                    ? $"Подтверждение оплаты за {request.Month:00}.{request.Year}, л/с {subscriber.Account}, не получено. «Внести оплату» повторит ту же операцию. {e.Message}"
+                    : e.Message;
+                return;
+            }
+            _paymentsAwaitingConfirmation.Remove(key);
+            PaymentAmount = "";
+            ResetPaymentDetails();
+            var result = $"Внесена оплата {paid.Amount:N2} ₽ за {Months[paid.Month - 1]} {paid.Year}.";
             PaymentStatus = Status = result;
+            try
+            {
+                await ReloadAsync();
+                PaymentStatus = Status = result;
+            }
+            catch (StoreException)
+            {
+                PaymentStatus = Status = $"{result} Карточку обновить не удалось. Откройте её заново перед следующей оплатой.";
+            }
         }
-        catch (StoreException)
+        finally
         {
-            PaymentStatus = Status = $"{result} Карточку обновить не удалось. Откройте её заново перед следующей оплатой.";
+            EndWrite();
         }
     }
 
@@ -799,6 +842,7 @@ public sealed partial class MainViewModel : ObservableObject
 
     private async Task<bool> TrySave(Func<Task> action)
     {
+        BeginWrite();
         try
         {
             await action();
@@ -816,8 +860,22 @@ public sealed partial class MainViewModel : ObservableObject
         {
             Status = DatabaseErrors.LinkedDataMessage;
         }
+        finally
+        {
+            EndWrite();
+        }
         return false;
     }
+
+    private int _activeWriteCount;
+
+    private void BeginWrite()
+    {
+        _activeWriteCount++;
+        IsSaving = true;
+    }
+
+    private void EndWrite() => IsSaving = --_activeWriteCount > 0;
 
     internal static string Money(decimal value) => value.ToString("N2") + " ₽";
 }

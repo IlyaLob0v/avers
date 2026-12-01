@@ -43,7 +43,7 @@ public static class NavCatalog
         new(AppModule.PrDubl, "Платежи ОЭК", "Платежи ОЭК", Geometry.Parse("M5,2 L8,4 L12,2 L16,4 L19,2 V22 L16,20 L12,22 L8,20 L5,22 Z M8,8 H16 M8,12 H16 M8,16 H13"),
             "Платежи по единым квитанциям ОЭК", "Поиск по счёту, сверка и загрузка файла", AppModule.Abon, []),
         new(AppModule.Domofo, "Домофоны", "Домофоны", Geometry.Parse("M5,2 H19 V22 H5 Z M8,6 H16 V9 H8 Z M9,13 H10 M14,13 H15 M9,17 H10 M14,17 H15"),
-            "Панели подъездов, ключи, заявки по домофону", "Абоненты домофонов", AppModule.Anten, []),
+            "Панели подъездов, ключи, заявки по домофону", "Панели подъездов и технические заявки", AppModule.Anten, []),
         new(AppModule.Legal, "Должники", "Должники", Geometry.Parse("M12,2 V21 M7,21 H17 M3,6 H21 M5,6 L2,14 H8 Z M19,6 L16,14 H22 Z"),
             "Должники, досудебные уведомления, суд", "Претензии, судебные дела", AppModule.Legal,
             [AppModule.Claim]),

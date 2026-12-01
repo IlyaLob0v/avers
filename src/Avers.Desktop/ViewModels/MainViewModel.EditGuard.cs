@@ -14,6 +14,8 @@ public sealed partial class MainViewModel
     private CardEditSnapshot? _cardEditBaseline;
     [ObservableProperty] private bool _hasPendingEditTransition;
     [ObservableProperty] private bool _isResolvingEditTransition;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanUseWorkspace), nameof(CanUseNavigation), nameof(StatusText))]
+    private bool _isSaving;
 
     private sealed record HouseEditSnapshot(HousePassportRequest Values, string FaultFix);
     private sealed record CardEditSnapshot(
@@ -27,23 +29,33 @@ public sealed partial class MainViewModel
         && CaptureHouseEdits() != _houseEditBaseline;
     private bool HasCardEdits => SelectedSubscriber is not null && _cardEditBaseline is not null
         && CaptureCardEdits() != _cardEditBaseline;
-    private bool HasPaymentInput => !string.IsNullOrWhiteSpace(PaymentAmount);
+    private bool HasPaymentInput => !string.IsNullOrWhiteSpace(PaymentAmount) || HasPaymentDetailsEdits;
 
-    public bool CanUseWorkspace => !IsLoadingSubscriber && !HasPendingEditTransition;
-    public bool CanSavePendingEdits => !HasPaymentInput && !TicketsScreen.HasNewTicketDraft;
+    public bool CanUseWorkspace => !IsLoadingSubscriber && !HasPendingEditTransition && !IsSaving;
+    public bool CanUseNavigation => !HasPendingEditTransition && !IsSaving;
+    public string StatusText => IsSaving ? "Сохранение данных…" : Status;
+    public bool CanSavePendingEdits => !HasPaymentInput && !TicketsScreen.HasNewTicketDraft
+        && !ContractsScreen.HasNewApartmentDraft && !IntercomScreen.HasTicketDraft && !PhonebookScreen.HasEdits;
     public string PendingEditMessage => HasPaymentInput
-        ? "В поле оплаты осталась введённая сумма. Можно остаться либо очистить ввод и несохранённые правки перед переходом. Результат внесения оплаты указан ниже; переход сам по себе не проводит оплату."
+        ? "В форме оплаты остались введённые данные. Можно остаться либо очистить ввод и несохранённые правки перед переходом. Результат внесения оплаты указан ниже; переход сам по себе не проводит оплату."
         : TicketsScreen.HasNewTicketDraft
             ? "Новая заявка ещё не принята. Останьтесь, чтобы проверить и принять её, либо отмените черновик перед переходом."
-            : "Есть несохранённые изменения дома, панели домофона, заявки или карточки абонента. Сохраните их, отмените или останьтесь на текущем экране.";
+            : ContractsScreen.HasNewApartmentDraft
+                ? "Новая квартира ещё не добавлена. Останьтесь и проверьте её данные либо отмените черновик перед переходом."
+            : IntercomScreen.HasTicketDraft
+                ? "Новая заявка по домофону ещё не принята. Останьтесь и примите её либо отмените черновик перед переходом."
+            : PhonebookScreen.HasEdits
+                ? "Есть несохранённые изменения справочника. Останьтесь и сохраните нужные записи кнопками рядом с их полями либо отмените правки перед переходом."
+                : "Есть несохранённые изменения дома, панели домофона, заявки, судебного дела или карточки абонента. Сохраните их, отмените или останьтесь на текущем экране.";
 
     /// <summary>Вызывается до изменения экрана или записи; continuation повторяет весь переход.</summary>
     public bool TryLeaveEdits(Func<Task> continuation)
     {
-        if (_allowEditTransition) return true;
+        if (_allowEditTransition || _isReloading) return true;
         if (HasPendingEditTransition) return false;
-        if (!HasHouseEdits && !HasCardEdits && !HasPaymentInput && !IntercomScreen.HasPanelEdits
-            && !TicketsScreen.HasNewTicketDraft && !TicketsScreen.HasTicketEdits) return true;
+        if (!HasHouseEdits && !HasCardEdits && !HasSubscriberIdentityEdits && !HasPaymentInput && !IntercomScreen.HasPanelEdits
+            && !TicketsScreen.HasNewTicketDraft && !TicketsScreen.HasTicketEdits && !PhonebookScreen.HasEdits
+            && !ContractsScreen.HasNewApartmentDraft && !IntercomScreen.HasTicketDraft && !LegalScreen.HasCourtCaseEdits) return true;
         _pendingEditTransition = continuation;
         HasPendingEditTransition = true;
         return false;
@@ -113,9 +125,15 @@ public sealed partial class MainViewModel
         if (TicketsScreen.HasTicketEdits) TicketsScreen.DiscardTicketEdits();
         if (HasHouseEdits) DiscardHouseEdits();
         if (HasCardEdits) BindCardEditors();
+        if (HasSubscriberIdentityEdits) DiscardSubscriberIdentityEdits();
+        if (LegalScreen.HasCourtCaseEdits) LegalScreen.DiscardCourtCaseEdits();
         if (IntercomScreen.HasPanelEdits) IntercomScreen.DiscardPanelEdits();
         if (TicketsScreen.HasNewTicketDraft) TicketsScreen.DiscardNewTicketDraft();
+        if (PhonebookScreen.HasEdits) PhonebookScreen.DiscardEdits();
+        if (ContractsScreen.HasNewApartmentDraft) ContractsScreen.DiscardNewApartmentDraft();
+        if (IntercomScreen.HasTicketDraft) IntercomScreen.DiscardTicketDraft();
         PaymentAmount = "";
+        ResetPaymentDetails();
         await ContinueEditTransition();
     }
 
@@ -128,10 +146,11 @@ public sealed partial class MainViewModel
         {
             // Сохраняем заявку до перечитывания дома, которое заново привязывает её редакторы.
             if (TicketsScreen.HasTicketEdits && !await TicketsScreen.SaveTicketEditsAsync()) return;
+            if (LegalScreen.HasCourtCaseEdits && !await LegalScreen.SaveCourtCaseEditsAsync()) return;
             // Перезагрузка дома сохраняет редакторы текущей карточки с тем же Id.
             if (HasHouseEdits && !await SaveHouseEdits()) return;
             if (IntercomScreen.HasPanelEdits && !await IntercomScreen.SavePanelEditsAsync()) return;
-            if (HasCardEdits && !await SaveCardEdits()) return;
+            if ((HasCardEdits || HasSubscriberIdentityEdits) && !await SaveCardEdits()) return;
             await ContinueEditTransition();
         }
         finally { IsResolvingEditTransition = false; }
@@ -154,6 +173,7 @@ public sealed partial class MainViewModel
     partial void OnHasPendingEditTransitionChanged(bool value)
     {
         OnPropertyChanged(nameof(CanUseWorkspace));
+        OnPropertyChanged(nameof(CanUseNavigation));
         OnPropertyChanged(nameof(CanSavePendingEdits));
         OnPropertyChanged(nameof(PendingEditMessage));
     }
