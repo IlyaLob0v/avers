@@ -11,7 +11,12 @@ public sealed record UpdateContractRequest(
     string? ContractHolder,
     string? Notes,
     string? Benefit = null,
-    LegalEntityRequest? LegalEntity = null);
+    LegalEntityRequest? LegalEntity = null,
+    SubscriberIdentityRequest? Identity = null);
+
+/// <summary>Редактируемые данные абонента; отсутствие блока в запросе сохраняет прежние значения.</summary>
+public sealed record SubscriberIdentityRequest(string? LastName, string? FirstName, string? Patronymic,
+    string? Phone, string? Account, string? PzhreuIndex, string? PzhreuAccount, string? OekAccount);
 
 /// <summary>Реквизиты клиента — юридического лица. Любое поле можно оставить пустым.</summary>
 public sealed record LegalEntityRequest(string? Inn, string? Kpp, string? Ogrn, string? Address, string? Director);
@@ -27,7 +32,8 @@ public sealed record CourtCaseRequest(
     string? WritSentTo,
     DateOnly? WritSentDate,
     string? Receipts,
-    string? Notes);
+    string? Notes,
+    long Revision = 0);
 
 /// <summary>Новая квартира в доме: абонент, договор и тариф, по которому начисляются месяцы текущего года.</summary>
 public sealed record NewApartmentRequest(

@@ -33,6 +33,8 @@
       <Button Content="Пакет документов для суда" Command="{Binding Shell.GoCommand}" CommandParameter="{x:Static d:AppModule.Claim}" />
     </WrapPanel>
     <Border DockPanel.Dock="Top" Classes="card" Padding="10,4,10,6">
+      <StackPanel>
+      <CheckBox Content="Все судебные дела, включая погашенные" IsChecked="{Binding ShowCourtHistory}" Margin="0,0,0,6" />
       <WrapPanel>
         <StackPanel Margin="0,0,10,0">
           <TextBlock Classes="hint" Text="Долг от, ₽" />
@@ -48,13 +50,15 @@
         </StackPanel>
         <StackPanel Margin="0,0,10,0">
           <TextBlock Classes="hint" Text="Судебный приказ" />
-          <ComboBox Classes="cell" Width="130" ItemsSource="{Binding CaseFilters}" SelectedItem="{Binding CaseFilter}" />
+          <ComboBox Classes="cell" Width="130" ItemsSource="{Binding CaseFilters}" SelectedItem="{Binding CaseFilter}" IsEnabled="{Binding !ShowCourtHistory}" />
         </StackPanel>
         <StackPanel>
           <TextBlock Classes="hint" Text="Клиенты" />
           <ComboBox Classes="cell" Width="110" ItemsSource="{Binding ClientFilters}" SelectedItem="{Binding ClientFilter}" />
         </StackPanel>
       </WrapPanel>
+      <TextBlock Classes="hint" TextWrapping="Wrap" IsVisible="{Binding ShowCourtHistory}" Text="Здесь все абоненты с судебными делами независимо от долга и даты оплаты. Указанные фильтры суммы, месяцев и адреса продолжают действовать. Все дела выбранного абонента доступны в его карточке документов." />
+      </StackPanel>
     </Border>
     <HeaderedContentControl Classes="group" Padding="0">
       <HeaderedContentControl.Header>
@@ -71,7 +75,7 @@
             </WrapPanel>
           </WrapPanel>
           <WrapPanel Orientation="Horizontal">
-            <TextBlock Text="Должники" VerticalAlignment="Center" />
+            <TextBlock Text="{Binding JournalTitle}" VerticalAlignment="Center" />
             <TextBlock Classes="hint" Margin="8,0,0,0" VerticalAlignment="Center" Text="{Binding DebtorsCountText}" />
           </WrapPanel>
         </DockPanel>

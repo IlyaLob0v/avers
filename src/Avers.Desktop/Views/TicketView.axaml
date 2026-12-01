@@ -20,6 +20,32 @@
             <TextBlock Classes="hint" Text="{Binding TicketAcceptedBy, StringFormat='Принял(а): {0}'}" Margin="0,0,16,0" />
             <Border Classes.debt="{Binding IsSelectedTicketOverdue}" Padding="4,0"><TextBlock Text="{Binding TicketDueText}" /></Border>
           </WrapPanel>
+          <WrapPanel Margin="0,0,0,8">
+            <StackPanel Margin="0,0,10,8">
+              <TextBlock Classes="label" Text="Улица заявки" />
+              <ComboBox Width="250" ItemsSource="{Binding Shell.Streets}" SelectedItem="{Binding TicketEditStreet}" IsEnabled="{Binding CanEditSelectedTicket}"
+                        AutomationProperties.Name="Улица заявки">
+                <ComboBox.ItemTemplate><DataTemplate x:DataType="d:Street"><TextBlock Text="{Binding Name}" /></DataTemplate></ComboBox.ItemTemplate>
+              </ComboBox>
+            </StackPanel>
+            <StackPanel Margin="0,0,10,8">
+              <TextBlock Classes="label" Text="Дом" />
+              <ComboBox Width="95" ItemsSource="{Binding TicketEditHouses}" SelectedItem="{Binding TicketEditHouse}" IsEnabled="{Binding CanEditSelectedTicket}"
+                        AutomationProperties.Name="Дом заявки">
+                <ComboBox.ItemTemplate><DataTemplate x:DataType="d:House"><TextBlock Text="{Binding Number}" /></DataTemplate></ComboBox.ItemTemplate>
+              </ComboBox>
+            </StackPanel>
+            <StackPanel Margin="0,0,10,8">
+              <TextBlock Classes="label" Text="Подъезд" />
+              <TextBox Classes="cell" Width="90" Text="{Binding TicketSection}" IsReadOnly="{Binding !CanEditSelectedTicket}" MaxLength="8" AutomationProperties.Name="Подъезд заявки" />
+            </StackPanel>
+            <StackPanel Margin="0,0,10,8">
+              <TextBlock Classes="label" Text="Квартира" />
+              <TextBox Classes="cell" Width="100" Text="{Binding TicketApartmentNumber}" IsReadOnly="{Binding !CanEditSelectedTicket}" MaxLength="16" AutomationProperties.Name="Квартира заявки" />
+            </StackPanel>
+          </WrapPanel>
+          <TextBlock Classes="hint" Margin="0,0,0,8" TextWrapping="Wrap"
+                     Text="Изменения адреса и телефона сохраняются вместе с заявкой. Карточка абонента не меняется; после исправления адреса лицевой счёт определяется заново." />
           <Grid ColumnDefinitions="*,*">
             <Grid ColumnDefinitions="100,*" RowDefinitions="Auto,Auto,Auto,Auto" Margin="0,0,12,0">
               <TextBlock Classes="label" Text="Адрес" />
@@ -27,7 +53,7 @@
               <TextBlock Grid.Row="1" Classes="label" Text="Заявитель" />
               <TextBox Grid.Row="1" Grid.Column="1" Classes="cell" Text="{Binding TicketSubscriberName, Mode=OneWay}" IsReadOnly="True" />
               <TextBlock Grid.Row="2" Classes="label" Text="Телефон" />
-              <TextBox Grid.Row="2" Grid.Column="1" Classes="cell" Text="{Binding SelectedTicket.Phone, Mode=OneWay}" IsReadOnly="True" />
+              <TextBox Grid.Row="2" Grid.Column="1" Classes="cell" Text="{Binding TicketPhone}" IsReadOnly="{Binding !CanEditSelectedTicket}" MaxLength="40" AutomationProperties.Name="Телефон заявки" />
               <TextBlock Grid.Row="3" Classes="label" Text="Состояние" />
               <ComboBox Grid.Row="3" Grid.Column="1" Classes="cell" HorizontalAlignment="Stretch" IsEnabled="{Binding CanEditSelectedTicket}" ItemsSource="{Binding TicketStates}" SelectedItem="{Binding TicketState}" />
             </Grid>

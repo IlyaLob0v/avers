@@ -15,11 +15,11 @@ public sealed partial class PhonebookViewModel(MainViewModel shell) : Observable
 
     [ObservableProperty] private string _streetName = "";
     [ObservableProperty] private House? _editHouse;
-    [ObservableProperty] private Organization? _selectedOrganization;
+    private Organization? _selectedOrganization;
     [ObservableProperty] private Organization? _editOrganization;
-    [ObservableProperty] private Material? _selectedMaterial;
+    private Material? _selectedMaterial;
     [ObservableProperty] private Material? _editMaterial;
-    [ObservableProperty] private Mechanic? _selectedMechanic;
+    private Mechanic? _selectedMechanic;
     [ObservableProperty] private Mechanic? _editMechanic;
 
     /// <summary>Запись, которую попросили удалить: удаляется вторым нажатием «Удалить».</summary>
@@ -30,12 +30,21 @@ public sealed partial class PhonebookViewModel(MainViewModel shell) : Observable
     public string EditHouseCaption => EditHouse is { Id: 0 } ? "Новый дом" : EditHouse is null ? "" : $"Дом {EditHouse.Number}";
 
     /// <summary>Сменился пользователь: права на правку словаря.</summary>
-    internal void RefreshRights() => OnPropertyChanged(nameof(CanEditPhonebook));
+    internal void RefreshRights()
+    {
+        OnPropertyChanged(nameof(CanEditPhonebook));
+        SaveHouseDataCommand.NotifyCanExecuteChanged();
+        SaveOrganizationCommand.NotifyCanExecuteChanged();
+        SaveMaterialCommand.NotifyCanExecuteChanged();
+        SaveMechanicCommand.NotifyCanExecuteChanged();
+    }
 
-    partial void OnEditHouseChanged(House? value) => OnPropertyChanged(nameof(EditHouseCaption));
-    partial void OnSelectedOrganizationChanged(Organization? value) => EditOrganization = value;
-    partial void OnSelectedMaterialChanged(Material? value) => EditMaterial = value;
-    partial void OnSelectedMechanicChanged(Mechanic? value) => EditMechanic = value;
+    partial void OnEditHouseChanged(House? value)
+    {
+        _houseBaseline = value is null ? null : HouseValues(value);
+        OnPropertyChanged(nameof(EditHouseCaption));
+        SaveHouseDataCommand.NotifyCanExecuteChanged();
+    }
 
     [RelayCommand]
     private async Task AddStreet()
@@ -44,6 +53,7 @@ public sealed partial class PhonebookViewModel(MainViewModel shell) : Observable
         await shell.Save(async () =>
         {
             await shell.Store.SaveStreetAsync(new Street { Name = name });
+            _streetBaseline = StreetName;
             await shell.ReloadAsync();
             shell.SelectedStreet = shell.Streets.FirstOrDefault(s => s.Name == name);
             shell.Status = $"Улица {name} добавлена.";
@@ -58,6 +68,7 @@ public sealed partial class PhonebookViewModel(MainViewModel shell) : Observable
         await shell.Save(async () =>
         {
             await shell.Store.SaveStreetAsync(new Street { Id = street.Id, Name = name });
+            _streetBaseline = StreetName;
             await shell.ReloadAsync();
             shell.SelectedStreet = shell.Streets.FirstOrDefault(s => s.Id == street.Id);
             shell.Status = $"Улица переименована: {name}.";
@@ -80,17 +91,20 @@ public sealed partial class PhonebookViewModel(MainViewModel shell) : Observable
     private void NewHouse()
     {
         if (shell.SelectedStreet is null) return;
+        if (!shell.TryLeaveEdits(() => { NewHouse(); return Task.CompletedTask; })) return;
         EditHouse = new House { StreetId = shell.SelectedStreet.Id, Street = shell.SelectedStreet, Serviced = true };
         shell.Status = "Заполните данные дома и нажмите «Сохранить».";
     }
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanSaveHouse))]
     private async Task SaveHouseData()
     {
         if (EditHouse is not { } house) return;
         await shell.Save(async () =>
         {
             await shell.Store.SaveHouseAsync(house);
+            _houseBaseline = HouseValues(house);
+            EditHouse = null;
             await shell.ReloadAsync();
             shell.SelectedStreet = shell.Streets.FirstOrDefault(s => s.Id == house.StreetId);
             shell.SelectedHouse = shell.HousesOnStreet.FirstOrDefault(h => h.Number == house.Number.Trim());
@@ -114,11 +128,13 @@ public sealed partial class PhonebookViewModel(MainViewModel shell) : Observable
     [RelayCommand]
     private void NewOrganization()
     {
-        SelectedOrganization = null;
+        if (!shell.TryLeaveEdits(() => { NewOrganization(); return Task.CompletedTask; })) return;
+        _selectedOrganization = null;
+        OnPropertyChanged(nameof(SelectedOrganization));
         EditOrganization = new Organization();
     }
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanSaveOrganization))]
     private async Task SaveOrganization()
     {
         if (EditOrganization is not { } org) return;
@@ -126,8 +142,11 @@ public sealed partial class PhonebookViewModel(MainViewModel shell) : Observable
         await shell.Save(async () =>
         {
             await shell.Store.SaveOrganizationAsync(org);
+            _organizationBaseline = OrganizationValues(org);
             await shell.ReloadAsync();
-            SelectedOrganization = Organizations.FirstOrDefault(o => o.Name == name && o.Branch == org.Branch.Trim());
+            _selectedOrganization = Organizations.FirstOrDefault(o => o.Name == name && o.Branch == org.Branch.Trim());
+            EditOrganization = Copy(_selectedOrganization);
+            OnPropertyChanged(nameof(SelectedOrganization));
             shell.Status = $"Организация «{name}» сохранена.";
         });
     }
@@ -147,19 +166,24 @@ public sealed partial class PhonebookViewModel(MainViewModel shell) : Observable
     [RelayCommand]
     private void NewMaterial()
     {
-        SelectedMaterial = null;
+        if (!shell.TryLeaveEdits(() => { NewMaterial(); return Task.CompletedTask; })) return;
+        _selectedMaterial = null;
+        OnPropertyChanged(nameof(SelectedMaterial));
         EditMaterial = new Material();
     }
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanSaveMaterial))]
     private async Task SaveMaterial()
     {
         if (EditMaterial is not { } material) return;
         await shell.Save(async () =>
         {
             await shell.Store.SaveMaterialAsync(material);
+            _materialBaseline = MaterialValues(material);
             await shell.ReloadAsync();
-            SelectedMaterial = shell.Materials.FirstOrDefault(m => m.Name == material.Name.Trim());
+            _selectedMaterial = shell.Materials.FirstOrDefault(m => m.Name == material.Name.Trim());
+            EditMaterial = Copy(_selectedMaterial);
+            OnPropertyChanged(nameof(SelectedMaterial));
             shell.Status = $"Материал «{material.Name.Trim()}» сохранён.";
         });
     }
@@ -179,19 +203,24 @@ public sealed partial class PhonebookViewModel(MainViewModel shell) : Observable
     [RelayCommand]
     private void NewMechanic()
     {
-        SelectedMechanic = null;
+        if (!shell.TryLeaveEdits(() => { NewMechanic(); return Task.CompletedTask; })) return;
+        _selectedMechanic = null;
+        OnPropertyChanged(nameof(SelectedMechanic));
         EditMechanic = new Mechanic();
     }
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanSaveMechanic))]
     private async Task SaveMechanic()
     {
         if (EditMechanic is not { } mechanic) return;
         await shell.Save(async () =>
         {
             await shell.Store.SaveMechanicAsync(mechanic);
+            _mechanicBaseline = MechanicValues(mechanic);
             await shell.ReloadAsync();
-            SelectedMechanic = shell.Mechanics.FirstOrDefault(m => m.FullName == mechanic.FullName.Trim());
+            _selectedMechanic = shell.Mechanics.FirstOrDefault(m => m.FullName == mechanic.FullName.Trim());
+            EditMechanic = Copy(_selectedMechanic);
+            OnPropertyChanged(nameof(SelectedMechanic));
             shell.Status = $"Радиомеханик {mechanic.FullName.Trim()} сохранён.";
         });
     }

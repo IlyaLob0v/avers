@@ -20,7 +20,7 @@ public class WorkflowEntryTests
         var payment = app.Window.GetVisualDescendants().OfType<Button>()
             .Single(button => button.IsEffectivelyVisible && Equals(button.Content, "Внести оплату"));
         var amount = app.Window.GetVisualDescendants().OfType<StackPanel>()
-            .Where(panel => panel.IsEffectivelyVisible && panel.Children.OfType<TextBlock>().Any(text => text.Text == "К внесению"))
+            .Where(panel => panel.IsEffectivelyVisible && panel.Children.OfType<TextBlock>().Any(text => text.Text == "Сумма, ₽"))
             .SelectMany(panel => panel.Children.OfType<TextBox>()).Single();
 
         Assert.Equal(canRecord, payment.IsEnabled);

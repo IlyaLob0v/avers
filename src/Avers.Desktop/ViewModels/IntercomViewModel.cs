@@ -32,6 +32,18 @@ public sealed partial class IntercomViewModel(MainViewModel shell) : ObservableO
     [ObservableProperty] private string _intercomEntrance = "1";
     [ObservableProperty] private string _intercomFault = "";
     [ObservableProperty] private Mechanic? _intercomMechanic;
+    private string _ticketEntranceBaseline = "1";
+
+    internal bool HasTicketDraft => !string.IsNullOrWhiteSpace(IntercomFault) || IntercomMechanic is not null
+        || IntercomEntrance != _ticketEntranceBaseline;
+
+    internal void DiscardTicketDraft()
+    {
+        IntercomFault = "";
+        IntercomMechanic = null;
+        IntercomEntrance = Intercom?.Entrance.ToString() ?? "1";
+        _ticketEntranceBaseline = IntercomEntrance;
+    }
 
     public bool CanEditIntercoms => shell.User is { } u && RoleCatalog.Can(u.Role, AppModule.Anten, out var level) && level == RoleCatalog.AccessLevel.Edit;
     public bool CanAcceptIntercomTickets => shell.User is { } u && RoleCatalog.Can(u.Role, AppModule.Disp, out var level) && level == RoleCatalog.AccessLevel.Edit;
@@ -161,8 +173,11 @@ public sealed partial class IntercomViewModel(MainViewModel shell) : ObservableO
 
     partial void OnIntercomChanged(IntercomPanel? value)
     {
-        if (value is not null)
-            IntercomEntrance = value.Entrance.ToString();
+        if (!HasTicketDraft)
+        {
+            IntercomEntrance = value?.Entrance.ToString() ?? "1";
+            _ticketEntranceBaseline = IntercomEntrance;
+        }
         OnPropertyChanged(nameof(HasPanelEditor));
         OnPropertyChanged(nameof(HasNoPanels));
         SaveIntercomPanelCommand.NotifyCanExecuteChanged();
@@ -257,7 +272,7 @@ public sealed partial class IntercomViewModel(MainViewModel shell) : ObservableO
             await shell.Store.AddIntercomTicketAsync(house.Id, ticket);
             await shell.ReloadAsync();
             await LoadTicketsAsync(force: true);
-            IntercomFault = "";
+            DiscardTicketDraft();
             shell.Status = $"Заявка по домофону принята: подъезд {entrance}.";
         });
     }

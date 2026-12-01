@@ -280,6 +280,10 @@ namespace Avers.Data.Migrations
                         .HasMaxLength(2000)
                         .HasColumnType("character varying(2000)");
 
+                    b.Property<long>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint");
+
                     b.Property<decimal>("StateDuty")
                         .HasPrecision(12, 2)
                         .HasColumnType("numeric(12,2)");

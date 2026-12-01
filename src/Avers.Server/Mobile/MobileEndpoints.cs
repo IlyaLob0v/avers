@@ -31,11 +31,16 @@ public static class MobileEndpoints
     {
         if (!await db.Houses.AnyAsync(h => h.Id == id, ct)) return TypedResults.NotFound();
         var query = db.Tickets.AsNoTracking().Where(t => t.HouseId == id && t.Status != TicketStatus.Done);
-        var total = await query.CountAsync(ct);
+        var intercoms = db.IntercomTickets.AsNoTracking().Where(t => t.HouseId == id && !t.Done);
+        var total = await query.CountAsync(ct) + await intercoms.CountAsync(ct);
         var items = await query.OrderByDescending(t => t.Date).ThenByDescending(t => t.Number).ThenByDescending(t => t.Id)
             .Take(200).Select(t => new MobileTicketDto(t.Id, t.Number, t.Date, t.Section, t.Apartment,
                 Billing.KindTitle(t.Kind), t.Fault, t.Mechanic, TicketJournal.StatusText(t.Status), t.Date.AddDays(TicketJournal.DueDays))).ToListAsync(ct);
-        return TypedResults.Ok(new MobileTicketListDto(total, items));
+        var intercomItems = await intercoms.OrderByDescending(t => t.Date).ThenByDescending(t => t.Id).Take(200)
+            .Select(t => new MobileTicketDto(t.Id, t.Id, t.Date, t.Entrance.ToString(), "", "Домофон · техническая заявка",
+                t.Fault, t.Mechanic, "Принята", null, "Intercom")).ToListAsync(ct);
+        return TypedResults.Ok(new MobileTicketListDto(total, items.Concat(intercomItems)
+            .OrderByDescending(t => t.Date).ThenByDescending(t => t.Number).ThenBy(t => t.Source).ThenByDescending(t => t.Id).Take(200).ToList()));
     }
 
     private static async Task<Ok<List<HouseDto>>> Search(

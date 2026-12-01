@@ -431,8 +431,8 @@ test('Сбой загрузки домов показан явно и не ма�
 
 test('Телефон показывает квартиру, неисправность и ответственного открытой заявки дома', async () => {
   const page = houseListPage(async () => ({ ok: true, json: async () => ({ total: 201, items: [{
-    number: 12, date: '2026-11-26', section: '2', apartment: '68', kindTitle: 'Антенна',
-    fault: '<img src=x onerror=alert(1)> Нет сигнала', responsible: 'Не назначен', statusTitle: 'Принята', dueDate: '2026-11-29'
+    number: 12, reference: 'АДС № 12', date: '2026-11-26', section: '2', apartment: '68', kindTitle: 'Антенна',
+    fault: '<img src=x onerror=alert(1)> Нет сигнала', responsible: 'Не назначен', statusTitle: 'Принята', dueDate: '2026-11-29', dueText: 'До 29.11.2026'
   }] }) }));
   page.context.ticketTarget = page.context.document.createElement('section');
   await vm.runInContext('loadHouseTickets(1, ticketTarget, viewRequest)', page.context);
@@ -455,4 +455,19 @@ test('Поздний ответ заявок не наполняет карто�
   complete({ ok: true, json: async () => ({ total: 0, items: [] }) });
   await loading;
   assert.equal(page.context.ticketTarget.children.length, 0);
+});
+
+test('Домофонные заявки имеют отдельный номер и не получают вымышленный срок', async () => {
+  const page = houseListPage(async () => ({ ok: true, json: async () => ({ total: 1, items: [{
+    number: 12, reference: 'Домофон № 12', source: 'Intercom', date: '2026-11-26', section: '2', apartment: '',
+    kindTitle: 'Домофон · техническая заявка', fault: 'Не открывается дверь', responsible: 'Петров',
+    statusTitle: 'Принята', dueDate: null, dueText: 'Срок не указан'
+  }] }) }));
+  page.context.ticketTarget = page.context.document.createElement('section');
+  await vm.runInContext('loadHouseTickets(1, ticketTarget, viewRequest)', page.context);
+  const textOf = element => [element.textContent, ...element.children.map(textOf)].join(' ');
+  const result = textOf(page.context.ticketTarget);
+  assert.match(result, /Домофон № 12/);
+  assert.match(result, /Срок не указан/);
+  assert.doesNotMatch(result, /1970|undefined/);
 });

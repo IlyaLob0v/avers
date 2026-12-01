@@ -88,7 +88,8 @@ public sealed class ServerStore(HttpClient http) : IAversStore
         var url = $"api/debts?offset={offset}&all={all}&debtFrom={filter.DebtFrom.ToString(System.Globalization.CultureInfo.InvariantCulture)}"
             + $"&unpaidFrom={filter.UnpaidFrom}&address={Uri.EscapeDataString(filter.Address)}"
             + (filter.HasCase is { } hasCase ? $"&hasCase={hasCase}" : "")
-            + (filter.IsLegalEntity is { } legal ? $"&isLegalEntity={legal}" : "");
+            + (filter.IsLegalEntity is { } legal ? $"&isLegalEntity={legal}" : "")
+            + $"&courtHistory={filter.CourtHistory}";
         return Read<Debts>(() => http.GetAsync(url, cancellationToken));
     }
 
@@ -118,11 +119,14 @@ public sealed class ServerStore(HttpClient http) : IAversStore
     public Task SaveCourtCaseAsync(int subscriberId, CourtCase draft)
     {
         var request = new CourtCaseRequest(draft.OrderNumber, draft.OrderDate, draft.Court, draft.Amount, draft.Status,
-            draft.StateDuty, draft.WritSentTo, draft.WritSentDate, draft.Receipts, draft.Notes);
+            draft.StateDuty, draft.WritSentTo, draft.WritSentDate, draft.Receipts, draft.Notes, draft.Revision);
         return Write(() => draft.Id == 0
             ? http.PostAsJsonAsync($"api/subscribers/{subscriberId}/court-cases", request, Json)
             : http.PutAsJsonAsync($"api/subscribers/{subscriberId}/court-cases/{draft.Id}", request, Json));
     }
+
+    public Task<List<CourtCase>> LoadCourtCasesAsync(int subscriberId) =>
+        Read<List<CourtCase>>(() => http.GetAsync($"api/subscribers/{subscriberId}/court-cases"));
 
     public Task CancelPaymentAsync(int subscriberId, int paymentId, long revision) =>
         Write(() => http.DeleteAsync($"api/subscribers/{subscriberId}/payments/{paymentId}?revision={revision}"));
@@ -271,9 +275,10 @@ public sealed class ServerStore(HttpClient http) : IAversStore
     public async Task<int> AcceptTicketAsync(CreateTicketRequest request, AppUser user) =>
         (await Read<TicketDto>(() => http.PostAsJsonAsync("api/tickets", request, Json))).Number;
 
-    public async Task<WorkTicket> SaveTicketAsync(int ticketId, string fault, string mechanic, string workDone, TicketStatus status, DateOnly? doneDate) =>
+    public async Task<WorkTicket> SaveTicketAsync(int ticketId, string fault, string mechanic, string workDone, TicketStatus status, DateOnly? doneDate, TicketContactRequest? contact = null) =>
         ToTicket(await Read<TicketDto>(() => http.PutAsJsonAsync($"api/tickets/{ticketId}",
-            new UpdateTicketRequest(fault, workDone, mechanic, Status: status.ToString(), DoneDate: doneDate), Json)));
+            new UpdateTicketRequest(fault, workDone, mechanic, Status: status.ToString(), DoneDate: doneDate,
+                HouseId: contact?.HouseId, Section: contact?.Section, Apartment: contact?.Apartment, Phone: contact?.Phone), Json)));
 
     public async Task<List<WorkTicket>> LoadTicketsAsync(TicketFilter f)
     {

@@ -6,6 +6,31 @@ namespace Avers.Data;
 /// <summary>Приём заявки АДС: одно правило для сервера и учебной базы.</summary>
 public static class Tickets
 {
+    /// <summary>Исправление адреса не должно оставлять связь с абонентом другой квартиры.</summary>
+    public static string? CorrectContact(AversDbContext db, WorkTicket ticket, int? houseId, string? section, string? apartment, string? phone)
+    {
+        if (section?.Trim().Length > 8) return "Подъезд — до 8 символов.";
+        if (apartment?.Trim().Length > 16) return "Квартира — до 16 символов.";
+        if (phone?.Trim().Length > 40) return "Телефон — до 40 символов.";
+        if (houseId is { } id && !db.Houses.Any(h => h.Id == id)) return "Дом не найден.";
+        var targetHouse = houseId ?? ticket.HouseId;
+        var targetSection = section?.Trim() ?? ticket.Section;
+        var targetApartment = apartment?.Trim() ?? ticket.Apartment;
+        if (targetHouse != ticket.HouseId || targetSection != ticket.Section || targetApartment != ticket.Apartment)
+        {
+            // Неоднозначный адрес и общедомовая заявка остаются без лицевого счёта.
+            var matches = targetApartment.Length == 0 ? [] : db.Subscribers.AsNoTracking()
+                .Where(s => s.HouseId == targetHouse && s.Section == targetSection && s.Apartment == targetApartment)
+                .OrderBy(s => s.Id).Select(s => s.Id).Take(2).ToList();
+            ticket.SubscriberId = matches.Count == 1 ? matches[0] : null;
+        }
+        ticket.HouseId = targetHouse;
+        ticket.Section = targetSection;
+        ticket.Apartment = targetApartment;
+        if (phone is not null) ticket.Phone = phone.Trim();
+        return null;
+    }
+
     /// <summary>
     /// Сохраняет заявку со следующим номером. Пустые подъезд, квартира и телефон берутся из карточки абонента.
     /// </summary>

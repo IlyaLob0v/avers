@@ -98,7 +98,8 @@ public sealed class LocalStore(IDbContextFactory<AversDbContext> db, DateOnly to
     {
         using var ctx = db.CreateDbContext();
         var subscriber = ctx.Subscribers.First(s => s.Id == subscriberId);
-        var (p, error) = Payments.Record(ctx, subscriber, request.Year, request.Month, request.Amount, Today, null, null, user.DisplayName,
+        var (p, error) = Payments.Record(ctx, subscriber, request.Year, request.Month, request.Amount,
+            request.PaidAt ?? Today, request.Source, request.PayerName, user.DisplayName,
             ChangeLog.Who(ctx, user.Id), DateTimeOffset.UtcNow);
         return p is null
             ? throw new StoreException(error!)
@@ -114,6 +115,12 @@ public sealed class LocalStore(IDbContextFactory<AversDbContext> db, DateOnly to
     public Task SaveCourtCaseAsync(int subscriberId, CourtCase draft) =>
         EditPhonebook((ctx, who) => CourtCases.Save(ctx, subscriberId, draft, who, DateTimeOffset.UtcNow));
 
+    public Task<List<CourtCase>> LoadCourtCasesAsync(int subscriberId)
+    {
+        using var ctx = db.CreateDbContext();
+        return Task.FromResult(CourtCases.Load(ctx, subscriberId));
+    }
+
     public Task CancelPaymentAsync(int subscriberId, int paymentId, long revision) =>
         EditPhonebook((ctx, who) => PaymentCancellation.Cancel(ctx, subscriberId, paymentId, who, DateTimeOffset.UtcNow, revision));
 
@@ -127,6 +134,19 @@ public sealed class LocalStore(IDbContextFactory<AversDbContext> db, DateOnly to
     {
         using var ctx = db.CreateDbContext();
         var s = ctx.Subscribers.First(x => x.Id == subscriberId);
+        var identity = request.Identity is { } details ? new Subscriber
+        {
+            LastName = details.LastName ?? "",
+            FirstName = details.FirstName ?? "",
+            Patronymic = details.Patronymic ?? "",
+            Phone = details.Phone ?? "",
+            Account = details.Account ?? "",
+            PzhreuIndex = details.PzhreuIndex ?? "",
+            PzhreuAccount = details.PzhreuAccount ?? "",
+            OekAccount = details.OekAccount ?? ""
+        } : null;
+        if (identity is not null && SubscriberIdentityEdits.Error(ctx, subscriberId, identity) is { } error)
+            throw new StoreException(error);
         var draft = new Subscriber
         {
             ContractNumber = request.ContractNumber ?? "",
@@ -142,7 +162,14 @@ public sealed class LocalStore(IDbContextFactory<AversDbContext> db, DateOnly to
             LegalAddress = request.LegalEntity?.Address ?? "",
             Director = request.LegalEntity?.Director ?? ""
         };
-        SubscriberContracts.Save(ctx, s, draft, Today, ChangeLog.Who(ctx, _userId), DateTimeOffset.UtcNow);
+        try
+        {
+            SubscriberContracts.Save(ctx, s, draft, Today, ChangeLog.Who(ctx, _userId), DateTimeOffset.UtcNow, identity);
+        }
+        catch (DbUpdateException e) when (SubscriberIdentityEdits.IsAccountConflict(e))
+        {
+            throw new StoreException("Лицевой счёт уже есть у другого абонента. Обновите карточку.");
+        }
         return Task.CompletedTask;
     }
 
@@ -361,11 +388,13 @@ public sealed class LocalStore(IDbContextFactory<AversDbContext> db, DateOnly to
         return Task.FromResult(ticket.Number);
     }
 
-    public Task<WorkTicket> SaveTicketAsync(int ticketId, string fault, string mechanic, string workDone, TicketStatus status, DateOnly? doneDate)
+    public Task<WorkTicket> SaveTicketAsync(int ticketId, string fault, string mechanic, string workDone, TicketStatus status, DateOnly? doneDate, TicketContactRequest? contact = null)
     {
         using var ctx = db.CreateDbContext();
         var t = ctx.Tickets.First(x => x.Id == ticketId);
         var before = ChangeLog.TicketState(t);
+        if (contact is not null && Tickets.CorrectContact(ctx, t, contact.HouseId, contact.Section, contact.Apartment, contact.Phone) is { } error)
+            throw new StoreException(error);
         t.Fault = fault;
         t.Mechanic = mechanic;
         TicketJournal.SetResult(t, workDone, status, doneDate, Today);
@@ -456,10 +485,15 @@ public sealed class LocalStore(IDbContextFactory<AversDbContext> db, DateOnly to
     {
         using var ctx = db.CreateDbContext();
         var query = ctx.Tickets.AsNoTracking().Where(t => t.HouseId == houseId && t.Status != TicketStatus.Done);
-        var total = query.Count();
+        var intercoms = ctx.IntercomTickets.AsNoTracking().Where(t => t.HouseId == houseId && !t.Done);
+        var total = query.Count() + intercoms.Count();
         var items = query.OrderByDescending(t => t.Date).ThenByDescending(t => t.Number).ThenByDescending(t => t.Id)
             .Take(200).Select(t => new MobileTicketDto(t.Id, t.Number, t.Date, t.Section, t.Apartment,
                 Billing.KindTitle(t.Kind), t.Fault, t.Mechanic, TicketJournal.StatusText(t.Status), t.Date.AddDays(TicketJournal.DueDays))).ToList();
-        return Task.FromResult(new MobileTicketListDto(total, items));
+        var intercomItems = intercoms.OrderByDescending(t => t.Date).ThenByDescending(t => t.Id).Take(200)
+            .Select(t => new MobileTicketDto(t.Id, t.Id, t.Date, t.Entrance.ToString(), "", "Домофон · техническая заявка",
+                t.Fault, t.Mechanic, "Принята", null, "Intercom")).ToList();
+        return Task.FromResult(new MobileTicketListDto(total, items.Concat(intercomItems)
+            .OrderByDescending(t => t.Date).ThenByDescending(t => t.Number).ThenBy(t => t.Source).ThenByDescending(t => t.Id).Take(200).ToList()));
     }
 }

@@ -39,7 +39,7 @@
           <DataGrid.Columns>
             <DataGridTemplateColumn Header="Заявка" Width="110">
               <DataGridTemplateColumn.CellTemplate><DataTemplate x:DataType="contracts:MobileTicketDto">
-                <StackPanel Margin="5"><TextBlock Text="{Binding Number, StringFormat='№ {0}'}" /><TextBlock Classes="hint" Text="{Binding Date, StringFormat='{}{0:dd.MM.yyyy}'}" /></StackPanel>
+                <StackPanel Margin="5"><TextBlock Text="{Binding Reference}" TextWrapping="Wrap" /><TextBlock Classes="hint" Text="{Binding Date, StringFormat='{}{0:dd.MM.yyyy}'}" /></StackPanel>
               </DataTemplate></DataGridTemplateColumn.CellTemplate>
             </DataGridTemplateColumn>
             <DataGridTemplateColumn Header="Под. / кв." Width="85">
@@ -57,7 +57,7 @@
             </DataGridTemplateColumn>
             <DataGridTemplateColumn Header="Состояние и срок" Width="160">
               <DataGridTemplateColumn.CellTemplate><DataTemplate x:DataType="contracts:MobileTicketDto">
-                <StackPanel Margin="5"><TextBlock Text="{Binding StatusTitle}" /><TextBlock Classes="hint" Text="{Binding DueDate, StringFormat='До {0:dd.MM.yyyy}'}" /></StackPanel>
+                <StackPanel Margin="5"><TextBlock Text="{Binding StatusTitle}" /><TextBlock Classes="hint" Text="{Binding DueText}" /></StackPanel>
               </DataTemplate></DataGridTemplateColumn.CellTemplate>
             </DataGridTemplateColumn>
           </DataGrid.Columns>

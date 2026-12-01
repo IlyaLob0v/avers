@@ -40,7 +40,7 @@ public sealed partial class MainViewModel
     [ObservableProperty] private string _paymentAmount = "";
 
     /// <summary>Оплата, которую ждут подтвердить повторным нажатием: квартира и сумма.</summary>
-    private (int SubscriberId, int Year, int Month, decimal Amount)? _paymentToConfirm;
+    private (int SubscriberId, RecordPaymentRequest Request)? _paymentToConfirm;
     private readonly Dictionary<(int UserId, int SubscriberId), RecordPaymentRequest> _paymentsAwaitingConfirmation = new();
     [ObservableProperty] private string _editContractNumber = "";
     [ObservableProperty] private string _editContractDate = "";
@@ -114,7 +114,12 @@ public sealed partial class MainViewModel
     public bool CanEditCard => User is { } u && (u.CanEditAccount || u.Role is UserRole.Administrator or UserRole.AdsHead);
     public bool CanEditSettings => User?.Role is UserRole.Administrator or UserRole.AdsHead;
 
-    partial void OnCardPaymentYearChanged(int? value) => RebuildCardPayments();
+    partial void OnCardPaymentYearChanged(int? value)
+    {
+        RebuildCardPayments();
+        RebuildPayments();
+        OnPropertyChanged(nameof(PaymentsCaption));
+    }
     partial void OnCardTicketYearChanged(YearOption? value) => RebuildApartmentTickets();
     public string PaymentConfirmHint => $"Пусто — по тарифу. От {Money(PaymentConfirmFrom)} оплату надо подтвердить.";
 
@@ -139,6 +144,7 @@ public sealed partial class MainViewModel
         {
             _cardBoundId = SelectedSubscriber?.Id;
             BindCardEditors();
+            ResetPaymentDetails();
 
             CardPaymentYears.Clear();
             foreach (var y in SelectedSubscriber?.Payments.Select(p => p.Year).Distinct().OrderDescending() ?? Enumerable.Empty<int>())
@@ -168,6 +174,7 @@ public sealed partial class MainViewModel
 
     private void BindCardEditors()
     {
+        BindSubscriberIdentityEditors();
         var s = SelectedSubscriber;
         EditContractNumber = s?.ContractNumber ?? "";
         EditContractDate = s?.ContractDate?.ToString("dd.MM.yyyy") ?? "";
@@ -186,10 +193,17 @@ public sealed partial class MainViewModel
 
     private void RebuildCardPayments()
     {
+        var selected = SelectedCardPayment?.Payment;
         CardPayments.Clear();
-        if (SelectedSubscriber is null || CardPaymentYear is null) return;
+        if (SelectedSubscriber is null || CardPaymentYear is null)
+        {
+            SelectedCardPayment = null;
+            return;
+        }
         foreach (var p in SelectedSubscriber.Payments.Where(p => p.Year == CardPaymentYear).OrderBy(p => p.Month))
             CardPayments.Add(new CardPaymentRow(p, MonthName(p.Month)));
+        SelectedCardPayment = CardPayments.FirstOrDefault(r => selected is not null && r.Payment.Year == selected.Year && r.Payment.Month == selected.Month)
+            ?? CardPayments.FirstOrDefault(r => r.Payment.Amount is null) ?? CardPayments.FirstOrDefault();
     }
 
     /// <summary>
@@ -306,15 +320,21 @@ public sealed partial class MainViewModel
         }
 
         var s = SelectedSubscriber;
+        var user = User;
         var legal = EditIsLegalEntity
             ? new LegalEntityRequest(EditInn.Trim(), EditKpp.Trim(), EditOgrn.Trim(), EditLegalAddress.Trim(), EditDirector.Trim())
             : null;
         return await TrySave(async () =>
         {
             await _store.SaveContractAsync(s.Id, new UpdateContractRequest(
-                EditContractNumber.Trim(), signed, ended, EditContractHolder.Trim(), EditNotes.Trim(), EditBenefit, legal));
+                EditContractNumber.Trim(), signed, ended, EditContractHolder.Trim(), EditNotes.Trim(), EditBenefit, legal,
+                HasSubscriberIdentityEdits ? CaptureSubscriberIdentity() : null));
+            if (User != user) return;
+            _subscriberIdentityBaseline = CaptureSubscriberIdentity();
+            _cardEditBaseline = CaptureCardEdits();
             _cardBoundId = null;
             await ReloadAsync();
+            if (User != user) return;
             Status = $"Карточка {s.LastName}, кв. {s.Apartment}, сохранена.";
         });
     }
@@ -324,6 +344,7 @@ public sealed partial class MainViewModel
     private async Task CancelPayment()
     {
         if (!CanEditSettings || SelectedSubscriber is not { } s) return;
+        if (!TryLeaveEdits(CancelPayment)) return;
         if (SelectedCardPayment?.Payment is not { Amount: not null } p)
         {
             Status = "Выберите в таблице оплаченный месяц.";
@@ -391,6 +412,7 @@ public sealed partial class MainViewModel
     private async Task ChangeTariff()
     {
         if (!CanEditSettings || SelectedSubscriber is not { } s) return;
+        if (!TryLeaveEdits(ChangeTariff)) return;
         if (!DateOnly.TryParseExact("01." + TariffFrom.Trim(), ["dd.MM.yyyy", "dd.M.yyyy"], Ru, DateTimeStyles.None, out var from))
         {
             Status = "Месяц, с которого действует тариф, — в виде мм.гггг.";

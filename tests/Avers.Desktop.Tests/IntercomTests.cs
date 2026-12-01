@@ -8,6 +8,23 @@ namespace Avers.Desktop.Tests;
 public class IntercomTests
 {
     [AvaloniaFact]
+    public async Task TicketDraft_HouseChangeWaitsForDiscard_WithoutMovingFaultToAnotherHouse()
+    {
+        using var app = new DesktopApp();
+        app.Go(AppModule.Domofo);
+        var originalHouse = app.Vm.SelectedHouse!;
+        var next = app.Vm.HousesOnStreet.First(h => h.Id != originalHouse.Id);
+        app.Vm.IntercomScreen.IntercomFault = "Дверь в первом доме";
+        app.Vm.IntercomScreen.SelectedHouse = next;
+        Assert.True(app.Vm.HasPendingEditTransition);
+        Assert.Equal(originalHouse.Id, app.Vm.SelectedHouse!.Id);
+        Assert.False(app.Vm.CanSavePendingEdits);
+        await app.Vm.DiscardEditsAndContinueCommand.ExecuteAsync(null);
+        Assert.Equal(next.Id, app.Vm.SelectedHouse!.Id);
+        Assert.Equal("", app.Vm.IntercomScreen.IntercomFault);
+    }
+
+    [AvaloniaFact]
     public void EmptyHouse_ExplainsHowToAddPanelAndCannotSaveNothing()
     {
         using var app = new DesktopApp();

@@ -314,10 +314,10 @@ async function loadHouseTickets(id, target, request) {
       : `Открытых заявок: ${result.total}.`;
     target.append(summary);
     for (const t of result.items) {
-      target.append(section(`№ ${t.number} · ${new Date(t.date).toLocaleDateString("ru-RU")}`, [
-        ["Подъезд", t.section || "Не указан"], ["Квартира", t.apartment || "Общедомовая заявка"],
+      target.append(section(`${t.reference} · ${new Date(t.date).toLocaleDateString("ru-RU")}`, [
+        ["Подъезд", t.section || "Не указан"], ["Квартира", t.apartment || "Не указана / общедомовая"],
         ["Вид", t.kindTitle], ["Неисправность", t.fault], ["Ответственный", t.responsible],
-        ["Состояние", t.statusTitle], ["Срок", new Date(t.dueDate).toLocaleDateString("ru-RU")]
+        ["Состояние", t.statusTitle], ["Срок", t.dueText]
       ]));
     }
   } catch (err) {

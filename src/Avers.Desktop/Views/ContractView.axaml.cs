@@ -13,5 +13,9 @@ public partial class ContractView : UserControl
             if (DataContext is ContractsViewModel vm && vm.SelectedContractRow is { } row)
                 vm.OpenCardCommand.Execute(row);
         };
+        ContractSearchResults.DoubleTapped += (_, _) =>
+        {
+            if (DataContext is ContractsViewModel vm) vm.OpenContractSearchResultCommand.Execute(null);
+        };
     }
 }

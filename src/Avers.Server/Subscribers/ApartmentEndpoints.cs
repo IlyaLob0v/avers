@@ -40,6 +40,20 @@ public static class ApartmentEndpoints
         if (s is null)
             return TypedResults.NotFound();
 
+        var identity = request.Identity is { } details ? new Subscriber
+        {
+            LastName = details.LastName ?? "",
+            FirstName = details.FirstName ?? "",
+            Patronymic = details.Patronymic ?? "",
+            Phone = details.Phone ?? "",
+            Account = details.Account ?? "",
+            PzhreuIndex = details.PzhreuIndex ?? "",
+            PzhreuAccount = details.PzhreuAccount ?? "",
+            OekAccount = details.OekAccount ?? ""
+        } : null;
+        if (identity is not null && SubscriberIdentityEdits.Error(db, id, identity) is { } identityError)
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["identity"] = [identityError] });
+
         var draft = new Subscriber
         {
             ContractNumber = request.ContractNumber ?? "",
@@ -55,7 +69,14 @@ public static class ApartmentEndpoints
             LegalAddress = legal?.Address ?? "",
             Director = legal?.Director ?? ""
         };
-        SubscriberContracts.Save(db, s, draft, time.Today(), ChangeLog.Who(db, user.AppUserId()), time.GetUtcNow());
+        try
+        {
+            SubscriberContracts.Save(db, s, draft, time.Today(), ChangeLog.Who(db, user.AppUserId()), time.GetUtcNow(), identity);
+        }
+        catch (DbUpdateException e) when (SubscriberIdentityEdits.IsAccountConflict(e))
+        {
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["account"] = ["Лицевой счёт уже есть у другого абонента. Обновите карточку."] });
+        }
         return TypedResults.NoContent();
     }
 
@@ -65,6 +86,7 @@ public static class ApartmentEndpoints
         var error = CourtCases.Save(db, id, new CourtCase
         {
             Id = caseId,
+            Revision = r.Revision,
             OrderNumber = r.OrderNumber ?? "",
             OrderDate = r.OrderDate,
             Court = r.Court ?? "",

@@ -3,7 +3,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Avers.Data;
 
-public sealed record DebtorFilter(decimal DebtFrom = 0, int UnpaidFrom = 0, string Address = "", bool? HasCase = null, bool? IsLegalEntity = null);
+public sealed record DebtorFilter(decimal DebtFrom = 0, int UnpaidFrom = 0, string Address = "", bool? HasCase = null, bool? IsLegalEntity = null, bool CourtHistory = false);
 
 /// <summary>Должник для юристов: долг от <see cref="Billing.DebtHighlight"/> ₽ или давно не платил.</summary>
 public sealed record Debtor(
@@ -66,8 +66,10 @@ public sealed class Debts
     {
         filter ??= new();
         var oldBefore = today.AddYears(-Billing.OldPaymentYears);
-        return Balances(db, today, filter)
-            .Where(r => r.Debt >= Billing.DebtHighlight || r.Subscriber.LastPaymentDate == null || r.Subscriber.LastPaymentDate <= oldBefore)
+        var query = Balances(db, today, filter.CourtHistory ? filter with { HasCase = true } : filter);
+        if (!filter.CourtHistory)
+            query = query.Where(r => r.Debt >= Billing.DebtHighlight || r.Subscriber.LastPaymentDate == null || r.Subscriber.LastPaymentDate <= oldBefore);
+        return query
             .Where(r => r.Debt >= filter.DebtFrom && r.Unpaid >= filter.UnpaidFrom);
     }
 

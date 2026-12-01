@@ -19,6 +19,17 @@ public sealed partial class ContractsViewModel(MainViewModel shell) : Observable
     public MainViewModel Shell => shell;
 
     public ObservableCollection<ContractRow> ContractRows { get; } = [];
+    public ObservableCollection<SubscriberMatch> ContractSearchResults { get; } = [];
+    public bool HasContractSearchResults => ContractSearchResults.Count > 0;
+    [ObservableProperty] private SubscriberMatch? _selectedContractSearchResult;
+    private int _contractSearchVersion;
+    internal void ClearSearchResults()
+    {
+        ++_contractSearchVersion;
+        ContractSearchResults.Clear();
+        SelectedContractSearchResult = null;
+        OnPropertyChanged(nameof(HasContractSearchResults));
+    }
 
     [ObservableProperty] private ContractRow? _selectedContractRow;
     [ObservableProperty] private bool _onlyActiveContracts = true;
@@ -63,7 +74,7 @@ public sealed partial class ContractsViewModel(MainViewModel shell) : Observable
     }
 
 
-    /// <summary>Есть цифры — ищем по номеру договора, нет — по фамилии.</summary>
+    /// <summary>Номер ищется по договору и лицевому счёту; несколько совпадений выбирает сотрудник.</summary>
     [RelayCommand]
     private async Task FindContract()
     {
@@ -71,19 +82,32 @@ public sealed partial class ContractsViewModel(MainViewModel shell) : Observable
         var user = shell.User;
         var module = shell.Module;
         if (user is null) return;
+        var version = ++_contractSearchVersion;
         var query = ContractQuery.Trim();
-        var mode = query.Any(char.IsDigit) ? SearchMode.Contract : SearchMode.Surname;
+        ContractSearchResults.Clear();
+        SelectedContractSearchResult = null;
+        OnPropertyChanged(nameof(HasContractSearchResults));
         try
         {
-            var hit = await shell.Store.FindSubscriberAsync(mode, query, "", "", "");
-            if (shell.User != user || shell.Module != module) return;
-            if (hit is null)
+            var matches = query.Any(char.IsDigit)
+                ? (await shell.Store.FindSubscribersAsync(SearchMode.Account, query, "", "", "", ""))
+                    .Concat(await shell.Store.FindSubscribersAsync(SearchMode.Contract, query, "", "", "", ""))
+                    .DistinctBy(match => match.Id).Take(50).ToList()
+                : await shell.Store.FindSubscribersAsync(SearchMode.Surname, query, "", "", "", "");
+            if (version != _contractSearchVersion || shell.User != user || shell.Module != module) return;
+            if (!shell.TryLeaveEdits(FindContract)) return;
+            var exact = matches.FirstOrDefault(match => match.Account.Equals(query, StringComparison.OrdinalIgnoreCase));
+            if (exact is not null) matches = [exact];
+            if (matches.Count != 1)
             {
-                shell.Status = mode == SearchMode.Contract ? $"Договор «{query}» не найден." : $"Абонент «{query}» не найден.";
+                shell.SelectedSubscriber = null;
+                foreach (var match in matches) ContractSearchResults.Add(match);
+                OnPropertyChanged(nameof(HasContractSearchResults));
+                shell.Status = matches.Count == 0 ? $"По запросу «{query}» ничего не найдено."
+                    : $"Найдено совпадений: {matches.Count}. Выберите абонента в списке; показано не больше 50 строк.";
                 return;
             }
-            if (!shell.TryLeaveEdits(FindContract)) return;
-            await shell.ShowSubscriberAsync(hit.Value.Id, hit.Value.HouseId);
+            await shell.ShowSubscriberAsync(matches[0].Id, matches[0].HouseId);
             if (shell.User != user || shell.Module != module) return;
         }
         catch (StoreException e)
@@ -97,6 +121,20 @@ public sealed partial class ContractsViewModel(MainViewModel shell) : Observable
         shell.Status = $"Найден: {s.FullName}, {s.House.AddressLine}, кв. {s.Apartment}.";
     }
 
+    [RelayCommand]
+    private async Task OpenContractSearchResult()
+    {
+        if (SelectedContractSearchResult is not { } match || !ContractSearchResults.Contains(match)) return;
+        if (!shell.TryLeaveEdits(OpenContractSearchResult)) return;
+        await shell.ShowSubscriberAsync(match.Id, match.HouseId);
+        if (shell.SelectedSubscriber?.Id != match.Id) return;
+        if (shell.SelectedSubscriber.ContractTerminated is not null && OnlyActiveContracts) OnlyActiveContracts = false;
+        ContractSearchResults.Clear();
+        SelectedContractSearchResult = null;
+        OnPropertyChanged(nameof(HasContractSearchResults));
+        shell.Status = $"Найден: {shell.SelectedSubscriber.FullName}, {match.Address}, кв. {match.Apartment}.";
+    }
+
     [ObservableProperty] private bool _isNewApartmentOpen;
     [ObservableProperty] private string _newSection = "";
     [ObservableProperty] private string _newApartment = "";
@@ -108,14 +146,22 @@ public sealed partial class ContractsViewModel(MainViewModel shell) : Observable
     [ObservableProperty] private string _newContractNumber = "";
     [ObservableProperty] private string _newContractDate = "";
     [ObservableProperty] private string _newTariff = "";
+    private int? _newApartmentHouseId;
+    public string NewApartmentAddress => shell.SelectedHouse is { } house && house.Id == _newApartmentHouseId
+        ? house.AddressLine : "Дом черновика изменён";
+    internal bool HasNewApartmentDraft => IsNewApartmentOpen;
+    internal void DiscardNewApartmentDraft() => CancelNewApartment();
 
     [RelayCommand]
     private void StartNewApartment()
     {
         if (shell.SelectedHouse is null || !shell.CanEditCard) return;
+        if (!shell.TryLeaveEdits(() => { StartNewApartment(); return Task.CompletedTask; })) return;
+        _newApartmentHouseId = shell.SelectedHouse.Id;
         NewSection = NewApartment = NewAccount = NewLastName = NewFirstName = NewPatronymic = NewPhone = NewContractNumber = NewTariff = "";
         NewContractDate = shell.Today.ToString("dd.MM.yyyy");
         IsNewApartmentOpen = true;
+        OnPropertyChanged(nameof(NewApartmentAddress));
     }
 
     [RelayCommand]
@@ -125,6 +171,11 @@ public sealed partial class ContractsViewModel(MainViewModel shell) : Observable
     private async Task AddApartment()
     {
         if (shell.SelectedHouse is not { } house || !shell.CanEditCard) return;
+        if (house.Id != _newApartmentHouseId)
+        {
+            shell.Status = "Дом изменён после начала ввода квартиры. Вернитесь к исходному дому или отмените черновик и начните заново.";
+            return;
+        }
         if (!MainViewModel.TryParseDate(NewContractDate, out var signed))
         {
             shell.Status = "Дата договора — в виде дд.мм.гггг.";

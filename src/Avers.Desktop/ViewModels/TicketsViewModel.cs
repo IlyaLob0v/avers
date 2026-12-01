@@ -78,6 +78,20 @@ public sealed partial class TicketsViewModel(MainViewModel shell) : ObservableOb
     [ObservableProperty] private string _ticketMechanic = "";
     [ObservableProperty] private TicketOption<TicketStatus>? _ticketState;
     [ObservableProperty] private string _ticketDoneDate = "";
+    [ObservableProperty] private Street? _ticketEditStreet;
+    [ObservableProperty] private House? _ticketEditHouse;
+    [ObservableProperty] private string _ticketSection = "";
+    [ObservableProperty] private string _ticketApartmentNumber = "";
+    [ObservableProperty] private string _ticketPhone = "";
+
+    public IEnumerable<House> TicketEditHouses => shell.Houses.Where(house => house.StreetId == TicketEditStreet?.Id)
+        .OrderBy(house => house.Number, NaturalOrder.Instance);
+
+    partial void OnTicketEditStreetChanged(Street? value)
+    {
+        TicketEditHouse = null;
+        OnPropertyChanged(nameof(TicketEditHouses));
+    }
     [ObservableProperty] private string _newTicketPhone = "";
     [ObservableProperty] private bool _isNewTicketOpen;
     [ObservableProperty] private Street? _newTicketStreet;
@@ -177,10 +191,12 @@ public sealed partial class TicketsViewModel(MainViewModel shell) : ObservableOb
         }
     }
 
-    private sealed record TicketEdit(int Id, string Fault, string Work, string Mechanic, TicketStatus? Status, string DoneDate);
+    private sealed record TicketEdit(int Id, string Fault, string Work, string Mechanic, TicketStatus? Status, string DoneDate,
+        int? HouseId, string Section, string Apartment, string Phone);
     private TicketEdit? _ticketEditBaseline;
     private TicketEdit? CaptureTicketEdit() => SelectedTicket is null ? null : new(SelectedTicket.Id,
-        TicketFault, TicketWork, TicketMechanic, TicketState?.Value, TicketDoneDate);
+        TicketFault, TicketWork, TicketMechanic, TicketState?.Value, TicketDoneDate,
+        TicketEditHouse?.Id, TicketSection, TicketApartmentNumber, TicketPhone);
     internal bool HasTicketEdits => _ticketEditBaseline is not null && CaptureTicketEdit() != _ticketEditBaseline;
     internal void DiscardTicketEdits() => BindTicket();
     internal Task<bool> SaveTicketEditsAsync() => SaveTicketCore(false);
@@ -583,6 +599,11 @@ public sealed partial class TicketsViewModel(MainViewModel shell) : ObservableOb
 
     internal void BindTicket()
     {
+        TicketEditStreet = TicketHouse?.Street;
+        TicketEditHouse = TicketHouse;
+        TicketSection = SelectedTicket?.Section ?? "";
+        TicketApartmentNumber = SelectedTicket?.Apartment ?? "";
+        TicketPhone = SelectedTicket?.Phone ?? "";
         TicketState = null;
         TicketFault = SelectedTicket?.Fault ?? "";
         TicketWork = SelectedTicket?.WorkDone ?? "";
@@ -806,11 +827,13 @@ public sealed partial class TicketsViewModel(MainViewModel shell) : ObservableOb
         if (SelectedTicket is null) return false;
         if (!CanEditSelectedTicket) { shell.Status = TicketRightsHint; return false; }
         if (string.IsNullOrWhiteSpace(TicketFault)) { shell.Status = "Опишите неисправность перед сохранением заявки."; return false; }
+        if (TicketEditHouse is null) { shell.Status = "Выберите улицу и дом заявки."; return false; }
         var (id, number, accepted) = (SelectedTicket.Id, SelectedTicket.Number, SelectedTicket.Date);
         var user = shell.User;
         var fault = TicketFault.Trim();
         var mechanic = (TicketMechanic ?? "").Trim();
         var work = TicketWork;
+        var contact = new TicketContactRequest(TicketEditHouse.Id, TicketSection, TicketApartmentNumber, TicketPhone);
         var status = TicketState?.Value ?? SelectedTicket.Status;
         DateOnly? doneDate = null;
         if (status == TicketStatus.Done)
@@ -824,7 +847,7 @@ public sealed partial class TicketsViewModel(MainViewModel shell) : ObservableOb
         var success = false;
         await shell.Save(async () =>
         {
-            var saved = await shell.Store.SaveTicketAsync(id, fault, mechanic, work, status, doneDate);
+            var saved = await shell.Store.SaveTicketAsync(id, fault, mechanic, work, status, doneDate, contact);
             if (shell.User != user || SelectedTicket?.Id != id) return;
             SetProperty(ref _selectedTicket, saved, nameof(SelectedTicket));
             OnPropertyChanged(nameof(JournalSelectedTicket));
