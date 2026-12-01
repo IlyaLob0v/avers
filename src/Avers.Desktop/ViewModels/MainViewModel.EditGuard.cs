@@ -14,6 +14,8 @@ public sealed partial class MainViewModel
     private CardEditSnapshot? _cardEditBaseline;
     [ObservableProperty] private bool _hasPendingEditTransition;
     [ObservableProperty] private bool _isResolvingEditTransition;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanUseWorkspace), nameof(CanUseNavigation), nameof(StatusText))]
+    private bool _isSaving;
 
     private sealed record HouseEditSnapshot(HousePassportRequest Values, string FaultFix);
     private sealed record CardEditSnapshot(
@@ -29,7 +31,9 @@ public sealed partial class MainViewModel
         && CaptureCardEdits() != _cardEditBaseline;
     private bool HasPaymentInput => !string.IsNullOrWhiteSpace(PaymentAmount) || HasPaymentDetailsEdits;
 
-    public bool CanUseWorkspace => !IsLoadingSubscriber && !HasPendingEditTransition;
+    public bool CanUseWorkspace => !IsLoadingSubscriber && !HasPendingEditTransition && !IsSaving;
+    public bool CanUseNavigation => !HasPendingEditTransition && !IsSaving;
+    public string StatusText => IsSaving ? "Сохранение данных…" : Status;
     public bool CanSavePendingEdits => !HasPaymentInput && !TicketsScreen.HasNewTicketDraft
         && !ContractsScreen.HasNewApartmentDraft && !IntercomScreen.HasTicketDraft && !PhonebookScreen.HasEdits;
     public string PendingEditMessage => HasPaymentInput
@@ -169,6 +173,7 @@ public sealed partial class MainViewModel
     partial void OnHasPendingEditTransitionChanged(bool value)
     {
         OnPropertyChanged(nameof(CanUseWorkspace));
+        OnPropertyChanged(nameof(CanUseNavigation));
         OnPropertyChanged(nameof(CanSavePendingEdits));
         OnPropertyChanged(nameof(PendingEditMessage));
     }

@@ -97,7 +97,7 @@ public sealed partial class MainViewModel : ObservableObject
     private IReadOnlyList<SubscriberMatch> _searchMatches = [];
     [ObservableProperty] private SubscriberMatch? _selectedSearchMatch;
     [ObservableProperty] private string _paymentStatus = "";
-    [ObservableProperty] private string _status = "Готово.";
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(StatusText))] private string _status = "Готово.";
     public bool HasSearchMatches => SearchMatches.Count > 0;
     public bool HasSelectedSubscriber => SelectedSubscriber is not null;
     public bool SearchByAddress => SearchMode == SearchMode.Address;
@@ -758,33 +758,41 @@ public sealed partial class MainViewModel : ObservableObject
             request = draft with { OperationId = Guid.NewGuid() };
         }
 
-        PaymentDto paid;
+        BeginWrite();
         try
         {
-            paid = await _store.RecordPaymentAsync(subscriber.Id, request, user);
-        }
-        catch (StoreException e)
-        {
-            if (e.OutcomeUnknown)
-                _paymentsAwaitingConfirmation[key] = request;
-            PaymentStatus = Status = _paymentsAwaitingConfirmation.ContainsKey(key)
-                ? $"Подтверждение оплаты за {request.Month:00}.{request.Year}, л/с {subscriber.Account}, не получено. «Внести оплату» повторит ту же операцию. {e.Message}"
-                : e.Message;
-            return;
-        }
-        _paymentsAwaitingConfirmation.Remove(key);
-        PaymentAmount = "";
-        ResetPaymentDetails();
-        var result = $"Внесена оплата {paid.Amount:N2} ₽ за {Months[paid.Month - 1]} {paid.Year}.";
-        PaymentStatus = Status = result;
-        try
-        {
-            await ReloadAsync();
+            PaymentDto paid;
+            try
+            {
+                paid = await _store.RecordPaymentAsync(subscriber.Id, request, user);
+            }
+            catch (StoreException e)
+            {
+                if (e.OutcomeUnknown)
+                    _paymentsAwaitingConfirmation[key] = request;
+                PaymentStatus = Status = _paymentsAwaitingConfirmation.ContainsKey(key)
+                    ? $"Подтверждение оплаты за {request.Month:00}.{request.Year}, л/с {subscriber.Account}, не получено. «Внести оплату» повторит ту же операцию. {e.Message}"
+                    : e.Message;
+                return;
+            }
+            _paymentsAwaitingConfirmation.Remove(key);
+            PaymentAmount = "";
+            ResetPaymentDetails();
+            var result = $"Внесена оплата {paid.Amount:N2} ₽ за {Months[paid.Month - 1]} {paid.Year}.";
             PaymentStatus = Status = result;
+            try
+            {
+                await ReloadAsync();
+                PaymentStatus = Status = result;
+            }
+            catch (StoreException)
+            {
+                PaymentStatus = Status = $"{result} Карточку обновить не удалось. Откройте её заново перед следующей оплатой.";
+            }
         }
-        catch (StoreException)
+        finally
         {
-            PaymentStatus = Status = $"{result} Карточку обновить не удалось. Откройте её заново перед следующей оплатой.";
+            EndWrite();
         }
     }
 
@@ -834,6 +842,7 @@ public sealed partial class MainViewModel : ObservableObject
 
     private async Task<bool> TrySave(Func<Task> action)
     {
+        BeginWrite();
         try
         {
             await action();
@@ -851,8 +860,22 @@ public sealed partial class MainViewModel : ObservableObject
         {
             Status = DatabaseErrors.LinkedDataMessage;
         }
+        finally
+        {
+            EndWrite();
+        }
         return false;
     }
+
+    private int _activeWriteCount;
+
+    private void BeginWrite()
+    {
+        _activeWriteCount++;
+        IsSaving = true;
+    }
+
+    private void EndWrite() => IsSaving = --_activeWriteCount > 0;
 
     internal static string Money(decimal value) => value.ToString("N2") + " ₽";
 }
