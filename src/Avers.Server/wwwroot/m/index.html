@@ -71,9 +71,10 @@
   <div id="search" hidden>
     <h1 class="house-list-title">Дома Аверса</h1>
     <label for="house-filter">Поиск по списку</label>
-    <input id="house-filter" type="search" placeholder="Улица и номер дома" aria-controls="houses" autocomplete="off">
+    <input id="house-filter" type="search" maxlength="200" placeholder="Улица и номер дома" aria-controls="houses" autocomplete="off">
     <div class="muted" id="search-note" role="status"></div>
     <ul class="houses" id="houses" aria-label="Дома Аверса"></ul>
+    <button class="scheme" id="houses-more" hidden>Показать ещё</button>
   </div>
 
   <div id="house" hidden>
@@ -91,6 +92,11 @@
     </div>
     <ul id="map-results" aria-label="Найденные адреса" hidden></ul>
     <button id="map-missing" hidden></button>
+    <details id="map-admin" class="map-search-panel" hidden>
+      <summary>Состояние адресного слоя</summary>
+      <p id="map-admin-layer"></p>
+      <p id="map-admin-update"></p>
+    </details>
     <div class="map-legend" aria-label="Обозначения на карте">
       <span><i aria-hidden="true"></i> Дом Аверса</span>
       <span><i class="fault" aria-hidden="true"></i> Неисправность</span>
@@ -102,13 +108,14 @@
 <script>
 const $ = id => document.getElementById(id);
 let token = sessionStorage.getItem("avers-token");
-let listedHouses = [], housesLoading = false, housesError = "", housesRequest = 0;
+let housesRequest = 0, filterTimer = 0, displayedHouses = 0, totalHouses = 0;
+let listScroll = 0, selectedHouseButton = null;
 let viewRequest = 0, schemeRequest = 0, loginRequest = 0;
 
 function show(id) {
   viewRequest++;
   closeScheme();
-  if (id !== "search") housesRequest++;
+  if (id !== "search") { housesRequest++; clearTimeout(filterTimer); }
   if (id !== "map" && !$("map").hidden) window.closeMap?.();
   for (const s of ["login", "search", "house", "map"]) $(s).hidden = s !== id;
   $("logout").hidden = id === "login";
@@ -143,7 +150,7 @@ function logout() {
   sessionStorage.removeItem("avers-token");
   $("viewer").hidden = true;
   $("house-body").replaceChildren();
-  listedHouses = [];
+  selectedHouseButton = null;
   $("houses").replaceChildren();
   $("house-filter").value = "";
   show("login");
@@ -160,7 +167,14 @@ $("login").onsubmit = async e => {
       body: JSON.stringify({ login: $("user").value, password: $("pass").value })
     });
     if (request !== loginRequest) return;
-    if (!r.ok) { $("login-error").textContent = r.status === 429 ? "Слишком много попыток, подождите минуту." : "Неверный логин или пароль."; return; }
+    if (!r.ok) {
+      let message = "Не удалось выполнить вход. Повторите попытку.";
+      if (r.status === 401) message = "Неверный логин или пароль.";
+      else if (r.status === 429) message = "Слишком много попыток, подождите минуту.";
+      else if (r.status >= 500) message = "Сервер временно недоступен. Повторите вход.";
+      $("login-error").textContent = message;
+      return;
+    }
     const credentials = await r.json();
     if (request !== loginRequest) return;
     token = credentials.accessToken;
@@ -175,52 +189,78 @@ $("login").onsubmit = async e => {
 };
 
 $("logout").onclick = logout;
-$("back").onclick = () => fromMap ? showMap() : showHouses();
+$("back").onclick = () => {
+  if (fromMap) return showMap();
+  if (!selectedHouseButton) return showHouses();
+  show("search");
+  updateHouseCount();
+  selectedHouseButton.focus({ preventScroll: true });
+  window.scrollTo(0, listScroll);
+};
 $("map-open").onclick = () => showMap(null).catch(err => alert(err.message));
 $("houses-open").onclick = () => { $("house-filter").value = ""; return showHouses(); };
 
-$("house-filter").oninput = renderHouses;
+$("house-filter").oninput = () => {
+  clearTimeout(filterTimer);
+  resetHouseList();
+  filterTimer = setTimeout(() => loadHouses(), 200);
+};
+$("houses-more").onclick = () => loadHouses();
 
-async function showHouses() {
+function showHouses() {
   fromMap = false;
   show("search");
-  const request = ++housesRequest;
-  listedHouses = [];
-  housesLoading = true;
-  housesError = "";
-  $("houses").replaceChildren();
-  $("search-note").textContent = "Загружаем дома Аверса…";
-  try {
-    const data = await api("/api/mobile/map/houses");
-    if (request !== housesRequest) return;
-    listedHouses = data.houses;
-  } catch (err) {
-    if (request === housesRequest) housesError = err.message;
-  } finally {
-    if (request === housesRequest) {
-      housesLoading = false;
-      renderHouses();
-    }
-  }
+  resetHouseList();
+  return loadHouses();
 }
 
-function renderHouses() {
-  if (housesLoading) return;
-  const list = $("houses");
-  list.replaceChildren();
-  if (housesError) { $("search-note").textContent = housesError; return; }
-  const normalize = text => text.toLowerCase().replaceAll("ё", "е").replace(/[.,]/g, " ");
-  const words = normalize($("house-filter").value).split(/\s+/).filter(Boolean);
-  const houses = listedHouses.filter(h => words.every(word => normalize(h.address).includes(word)));
-  $("search-note").textContent = !listedHouses.length ? "В базе Аверса пока нет домов." : !houses.length
-    ? "Ничего не найдено." : words.length ? `Найдено: ${houses.length} из ${listedHouses.length}` : `Домов: ${houses.length}`;
-  for (const h of houses) {
-    const b = document.createElement("button");
-    b.textContent = h.address;
-    b.onclick = () => openHouse(h.id);
-    const li = document.createElement("li");
-    li.append(b);
-    list.append(li);
+function resetHouseList() {
+  housesRequest++;
+  displayedHouses = totalHouses = 0;
+  selectedHouseButton = null;
+  $("houses").replaceChildren();
+  $("houses-more").hidden = true;
+  $("search-note").textContent = "Загружаем дома Аверса…";
+}
+
+function updateHouseCount() {
+  const more = $("houses-more");
+  more.hidden = displayedHouses >= totalHouses;
+  more.disabled = false;
+  more.textContent = "Показать ещё";
+  $("search-note").textContent = totalHouses ? `Показано домов: ${displayedHouses} из ${totalHouses}.`
+    : $("house-filter").value.trim() ? "Ничего не найдено." : "В базе Аверса пока нет домов.";
+}
+
+async function loadHouses() {
+  const request = ++housesRequest;
+  const more = $("houses-more");
+  more.disabled = true;
+  $("search-note").textContent = "Загружаем дома Аверса…";
+  try {
+    const data = await api("/api/mobile/house-directory?q=" + encodeURIComponent($("house-filter").value.trim()) + "&offset=" + displayedHouses);
+    if (request !== housesRequest) return;
+    for (const h of data.houses) {
+      const b = document.createElement("button");
+      b.textContent = h.address;
+      b.onclick = () => {
+        selectedHouseButton = b;
+        listScroll = window.scrollY;
+        return openHouse(h.id);
+      };
+      const li = document.createElement("li");
+      li.append(b);
+      $("houses").append(li);
+    }
+    totalHouses = data.total;
+    displayedHouses += data.houses.length;
+    updateHouseCount();
+  } catch (err) {
+    if (request !== housesRequest) return;
+    $("search-note").textContent = err.message;
+    more.hidden = false;
+    more.disabled = false;
+    more.textContent = "Повторить загрузку";
   }
 }
 
@@ -253,6 +293,7 @@ async function openHouse(id, fromMapView = false) {
   const body = $("house-body");
   body.replaceChildren();
   show("house");
+  window.scrollTo(0, 0);
   const request = viewRequest;
   try {
     const h = await api(`/api/mobile/houses/${id}`);

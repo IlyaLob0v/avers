@@ -20,6 +20,7 @@ public sealed partial class MainViewModel
 {
     internal static readonly CultureInfo Ru = CultureInfo.GetCultureInfo("ru-RU");
     private int? _cardBoundId;
+    private Subscriber? _cardEditorSource;
     /// <summary>Заявки квартиры выбранного абонента (свои и по адресу), новые сверху.</summary>
     private List<WorkTicket> _apartmentTickets = [];
     private int? _apartmentTicketsOf;
@@ -143,6 +144,7 @@ public sealed partial class MainViewModel
         if (_cardBoundId != SelectedSubscriber?.Id)
         {
             _cardBoundId = SelectedSubscriber?.Id;
+            _cardEditorSource = SelectedSubscriber;
             BindCardEditors();
             ResetPaymentDetails();
 
@@ -174,8 +176,9 @@ public sealed partial class MainViewModel
 
     private void BindCardEditors()
     {
+        CardConflictNotice = "";
         BindSubscriberIdentityEditors();
-        var s = SelectedSubscriber;
+        var s = _cardEditorSource;
         EditContractNumber = s?.ContractNumber ?? "";
         EditContractDate = s?.ContractDate?.ToString("dd.MM.yyyy") ?? "";
         EditContractTerminated = s?.ContractTerminated?.ToString("dd.MM.yyyy") ?? "";
@@ -326,9 +329,20 @@ public sealed partial class MainViewModel
             : null;
         return await TrySave(async () =>
         {
-            await _store.SaveContractAsync(s.Id, new UpdateContractRequest(
-                EditContractNumber.Trim(), signed, ended, EditContractHolder.Trim(), EditNotes.Trim(), EditBenefit, legal,
-                HasSubscriberIdentityEdits ? CaptureSubscriberIdentity() : null));
+            try
+            {
+                await _store.SaveContractAsync(s.Id, new UpdateContractRequest(
+                    EditContractNumber.Trim(), signed, ended, EditContractHolder.Trim(), EditNotes.Trim(), EditBenefit, legal,
+                    HasSubscriberIdentityEdits ? CaptureSubscriberIdentity() : null, _cardEditorSource!.CardRevision));
+            }
+            catch (StoreException e) when (e.ConcurrentEdit)
+            {
+                var records = await _store.LoadHouseAsync(HouseOf(s), s.Id);
+                if (User != user || SelectedSubscriber?.Id != s.Id) throw;
+                var current = records.FirstOrDefault(x => x.Id == s.Id) ?? throw new StoreException("Абонент больше недоступен.");
+                ReconcileCardDraft(current);
+                throw new StoreException(CardConflictNotice);
+            }
             if (User != user) return;
             _subscriberIdentityBaseline = CaptureSubscriberIdentity();
             _cardEditBaseline = CaptureCardEdits();

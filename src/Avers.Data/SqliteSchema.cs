@@ -10,17 +10,18 @@ public static class SqliteSchema
     {
         if (!db.Database.IsSqlite()) return;
         using var transaction = db.Database.BeginTransaction();
-        foreach (var table in new[] { "Houses", "Organizations", "Payments", "CourtCases" })
+        foreach (var table in new[] { "Houses", "Organizations", "Payments", "CourtCases", "Subscribers" })
         {
+            var column = table == "Subscribers" ? "CardRevision" : "Revision";
             using var command = db.Database.GetDbConnection().CreateCommand();
             command.Transaction = transaction.GetDbTransaction();
             command.CommandText = $"PRAGMA table_info(\"{table}\")";
             var columns = new List<string>();
             using (var reader = command.ExecuteReader())
                 while (reader.Read()) columns.Add(reader.GetString(1));
-            if (columns.Count > 0 && !columns.Contains("Revision"))
+            if (columns.Count > 0 && !columns.Contains(column))
             {
-                command.CommandText = $"ALTER TABLE \"{table}\" ADD COLUMN \"Revision\" INTEGER NOT NULL DEFAULT 0";
+                command.CommandText = $"ALTER TABLE \"{table}\" ADD COLUMN \"{column}\" INTEGER NOT NULL DEFAULT 0";
                 command.ExecuteNonQuery();
             }
         }

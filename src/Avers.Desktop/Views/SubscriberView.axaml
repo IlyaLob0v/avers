@@ -18,6 +18,7 @@
 
   <ScrollViewer>
     <StackPanel Margin="16,0,16,2">
+      <TextBlock Classes="warn" TextWrapping="Wrap" IsVisible="{Binding HasCardConflictNotice}" Text="{Binding CardConflictNotice}" />
       <!-- Шапка: фамилия крупно, адрес квартиры, лицевой счёт -->
       <Border Classes="card" Padding="16,10">
         <Grid ColumnDefinitions="*,Auto">

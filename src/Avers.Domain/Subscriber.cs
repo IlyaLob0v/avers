@@ -3,6 +3,7 @@ namespace Avers.Domain;
 public sealed class Subscriber
 {
     public int Id { get; set; }
+    public long CardRevision { get; set; }
     public int HouseId { get; set; }
     public House House { get; set; } = null!;
     public string InnerCode { get; set; } = "";

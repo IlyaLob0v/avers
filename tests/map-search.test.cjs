@@ -57,6 +57,42 @@ function browser(features, houses = [], response) {
   };
 }
 
+test('Администратор видит данные загруженного слоя отдельно от неудачной попытки обновления', async () => {
+  const page = browser([], [], async url => ({ ok: true, json: async () => url.endsWith('/status')
+    ? { succeeded: false, finishedAt: '2026-12-01T04:30:00Z' }
+    : { features: [building('Братская, 18')], avers: { coverage: 'Калачинск', preparedAt: '2026-11-15T00:00:00Z' } } }));
+  page.context.api = async () => ({ houses: [], canViewCatalogueStatus: true });
+  await vm.runInContext('loadHouses(mapSession)', page.context);
+  await page.load();
+  assert.equal(page.context.$('map-admin').hidden, false);
+  assert.match(page.context.$('map-admin-layer').textContent, /Калачинск/);
+  assert.ok(page.context.$('map-admin-layer').textContent.includes(new Date('2026-11-15T00:00:00Z').toLocaleString('ru-RU')));
+  assert.match(page.context.$('map-admin-update').textContent, /не выполнено/i);
+  vm.runInContext('closeMap()', page.context);
+  assert.equal(page.context.$('map-admin').hidden, true);
+});
+
+test('Установленный после ошибки слой подтверждает успешное обновление', async () => {
+  const page = browser([], [], async url => ({ ok: true, json: async () => url.endsWith('/status')
+    ? { succeeded: false, finishedAt: '2026-12-01T04:30:00Z' }
+    : { features: [building('Братская, 18')], avers: { preparedAt: '2026-12-01T04:30:00.500Z' } } }));
+  page.context.api = async () => ({ houses: [], canViewCatalogueStatus: true });
+  await vm.runInContext('loadHouses(mapSession)', page.context);
+  await page.load();
+  assert.match(page.context.$('map-admin-update').textContent, /· выполнено/);
+});
+
+test('Старый адресный слой остаётся доступен без вымышленной даты', async () => {
+  const page = browser([], [], async url => url.endsWith('/status') ? { ok: false, status: 404 }
+    : { ok: true, json: async () => ({ features: [building('Братская, 18')] }) });
+  page.context.api = async () => ({ houses: [], canViewCatalogueStatus: true });
+  await vm.runInContext('loadHouses(mapSession)', page.context);
+  await page.load();
+  assert.match(page.context.$('map-admin-layer').textContent, /не указана/);
+  assert.match(page.context.$('map-admin-update').textContent, /нет сведений/i);
+  assert.match(page.context.$('map-catalog').textContent, /1/);
+});
+
 test('Находит городской адрес вне базы Аверса и перемещает карту к зданию', async () => {
   const page = browser([building('улица Ильичёва, 4А')]);
   await page.load();
@@ -308,7 +344,8 @@ function houseListPage(response) {
     documentElement: { style: { setProperty() {} } },
     querySelector: () => ({ offsetHeight: 48 })
   });
-  page.context.window = { closeMap: () => { page.context.closedMap = true; } };
+  page.context.window = { scrollY: 0, scrollTo: (_, y) => { page.context.window.scrollY = y; },
+    closeMap: () => { page.context.closedMap = true; } };
   page.context.sessionStorage = { getItem: () => null, removeItem() {} };
   page.context.location = { hash: '', search: '' };
   const html = fs.readFileSync(path.join(__dirname, '../src/Avers.Server/wwwroot/m/index.html'), 'utf8');
@@ -370,7 +407,14 @@ const ownHouses = [
   { id: 2, address: 'ул. Волочаевская, д. 19Д' },
   { id: 3, address: 'ул. Братская, д. 18' }
 ];
-const houseResponse = houses => async () => ({ ok: true, json: async () => ({ houses }) });
+const houseResponse = houses => async path => {
+  const url = new URL(path, 'http://avers.test');
+  const terms = (url.searchParams.get('q') || '').toLowerCase().split(/\s+/).filter(Boolean);
+  const matches = houses.filter(h => terms.every(word => h.address.toLowerCase().includes(word)));
+  const offset = Number(url.searchParams.get('offset')) || 0;
+  return { ok: true, json: async () => ({ houses: matches.slice(offset, offset + 50), total: matches.length }) };
+};
+const settled = () => new Promise(resolve => setImmediate(resolve));
 
 test('Дома Аверса сразу открывает список, без верхней кнопки Поиск', async () => {
   const page = houseListPage(houseResponse(ownHouses));
@@ -387,28 +431,67 @@ test('Поиск над списком фильтрует дома Аверса;
   const page = houseListPage(houseResponse(ownHouses));
   await page.context.$('houses-open').onclick();
   page.filter('ВОЛОЧ 19');
+  await settled();
   assert.equal(page.houseButtons().length, 2);
   page.filter('братская');
+  await settled();
   assert.equal(page.houseButtons()[0].textContent, 'ул. Братская, д. 18');
   page.filter('');
+  await settled();
   assert.equal(page.houseButtons().length, 3);
 });
 
-test('В списке домов нет прежнего ограничения поиска до 30 результатов', async () => {
-  const page = houseListPage(houseResponse(Array.from({ length: 150 }, (_, id) => ({ id, address: `ул. Тестовая, д. ${id + 1}` }))));
+test('Реестр из 15000 домов выдаёт адреса страницами, включая конец всей базы', async () => {
+  const page = houseListPage(houseResponse(Array.from({ length: 15000 }, (_, id) => ({ id, address: `ул. Тестовая, д. ${id + 1}` }))));
   await page.context.$('houses-open').onclick();
-  assert.equal(page.houseButtons().length, 150);
+  assert.equal(page.houseButtons().length, 50);
+  assert.match(page.context.$('search-note').textContent, /50 из 15000/);
+  await page.context.$('houses-more').onclick();
+  assert.equal(page.houseButtons().length, 100);
+  page.filter('15000');
+  await settled();
+  assert.deepEqual(page.houseButtons().map(b => b.textContent), ['ул. Тестовая, д. 15000']);
+});
+
+test('Возврат из дома восстанавливает фильтр, строки и прокрутку без запроса', async () => {
+  let listRequests = 0;
+  const page = houseListPage(async path => {
+    if (path.includes('/house-directory')) { listRequests++; return houseResponse(ownHouses)(path); }
+    return { ok: true, json: async () => path.endsWith('/tickets') ? { total: 0, items: [] } : { address: 'Дом', schemes: [] } };
+  });
+  await page.context.$('houses-open').onclick();
+  page.filter('волоч');
+  await settled();
+  const rows = page.houseButtons(), requests = listRequests;
+  page.context.window.scrollY = 480;
+  await rows[1].onclick();
+  await page.context.$('back').onclick();
+  assert.equal(listRequests, requests);
+  assert.equal(page.houseButtons()[1], rows[1]);
+  assert.equal(page.context.$('house-filter').value, 'волоч');
+  assert.equal(page.context.window.scrollY, 480);
+});
+
+test('Ответ 503 при входе отличим от неверного пароля и ограничения попыток', async () => {
+  for (const [status, message] of [[503, /сервер временно недоступен/i], [401, /неверный логин или пароль/i], [429, /много попыток/i]]) {
+    const page = houseListPage(async () => ({ ok: false, status }));
+    await vm.runInContext('$("login").onsubmit({ preventDefault() {} })', page.context);
+    assert.match(page.context.$('login-error').textContent, message);
+  }
 });
 
 test('Запрос, введённый во время загрузки домов, применяется к полученному списку', async () => {
-  let complete;
-  const page = houseListPage(() => new Promise(resolve => { complete = resolve; }));
+  const replies = [];
+  const page = houseListPage(() => new Promise(resolve => replies.push(resolve)));
   const loading = page.context.$('houses-open').onclick();
   page.filter('братская');
   assert.match(page.context.$('search-note').textContent, /Загружаем/);
-  complete({ ok: true, json: async () => ({ houses: ownHouses }) });
+  replies[1]({ ok: true, json: async () => ({ houses: ownHouses.slice(2), total: 1 }) });
+  await settled();
+  replies[0]({ ok: true, json: async () => ({ houses: ownHouses, total: ownHouses.length }) });
   await loading;
   assert.equal(page.houseButtons().length, 1);
+  assert.equal(page.houseButtons()[0].textContent, ownHouses[2].address);
 });
 
 test('Выход во время загрузки не показывает дома прошлого сеанса', async () => {
@@ -426,6 +509,7 @@ test('Сбой загрузки домов показан явно и не ма�
   const page = houseListPage(async () => ({ ok: false, status: 503 }));
   await page.context.$('houses-open').onclick();
   page.filter('братская');
+  await settled();
   assert.match(page.context.$('search-note').textContent, /Ошибка сервера: 503/);
 });
 

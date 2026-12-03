@@ -30,7 +30,7 @@ public sealed partial class MainViewModel
 
     private void BindSubscriberIdentityEditors()
     {
-        var subscriber = SelectedSubscriber;
+        var subscriber = _cardEditorSource;
         EditSubscriberLastName = subscriber?.LastName ?? "";
         EditSubscriberFirstName = subscriber?.FirstName ?? "";
         EditSubscriberPatronymic = subscriber?.Patronymic ?? "";

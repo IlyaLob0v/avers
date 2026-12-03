@@ -23,6 +23,8 @@ public static class MapEndpoints
         api.MapGet("/tiles", Tiles);
         api.MapGet("/houses", Houses);
         api.MapGet("/buildings", Buildings);
+        api.MapGet("/buildings/status", BuildingsStatus)
+            .RequireAuthorization(policy => policy.RequireRole(nameof(UserRole.Administrator)));
         api.MapPut("/houses/{id:int}", Place).RequireAuthorization(Policies.HousesEdit);
     }
 
@@ -36,10 +38,19 @@ public static class MapEndpoints
 
     private static Results<PhysicalFileHttpResult, NotFound> Buildings(IConfiguration config, IWebHostEnvironment env)
     {
-        var path = Path.Combine(env.ContentRootPath, config["Avers:MapBuildingsFile"] ?? "map/buildings.geojson");
+        var path = BuildingsPath(config, env);
         return File.Exists(path)
             ? TypedResults.PhysicalFile(path, "application/geo+json")
             : TypedResults.NotFound();
+    }
+
+    private static string BuildingsPath(IConfiguration config, IWebHostEnvironment env) =>
+        Path.Combine(env.ContentRootPath, config["Avers:MapBuildingsFile"] ?? "map/buildings.geojson");
+
+    private static Results<PhysicalFileHttpResult, NotFound> BuildingsStatus(IConfiguration config, IWebHostEnvironment env)
+    {
+        var path = BuildingsPath(config, env) + ".status.json";
+        return File.Exists(path) ? TypedResults.PhysicalFile(path, "application/json") : TypedResults.NotFound();
     }
 
     private static async Task<Ok<MapHousesDto>> Houses(ClaimsPrincipal user, AversDbContext db, CancellationToken ct)
@@ -49,7 +60,7 @@ public static class MapEndpoints
         return TypedResults.Ok(new MapHousesDto(canPlace, houses
             .OrderBy(h => h.Street.Name).ThenBy(h => h.Number, NaturalOrder.Instance)
             .Select(h => new MapHouseDto(h.Id, h.AddressLine, h.Latitude, h.Longitude, h.OpenFault is { Length: > 0 }))
-            .ToList()));
+            .ToList(), user.Role() == UserRole.Administrator));
     }
 
     private static async Task<Results<NoContent, NotFound, ValidationProblem>> Place(

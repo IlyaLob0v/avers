@@ -41,7 +41,7 @@ public sealed record MobileHouseDto(
 public sealed record MobileSchemeDto(int Id, string Name, string Format, DateOnly UpdatedAt, bool HasImage);
 
 /// <summary>Дома для офлайн-карты; <see cref="CanPlace"/> — сотрудник может ставить дома на карту вручную.</summary>
-public sealed record MapHousesDto(bool CanPlace, List<MapHouseDto> Houses);
+public sealed record MapHousesDto(bool CanPlace, List<MapHouseDto> Houses, bool CanViewCatalogueStatus = false);
 
 /// <summary>Дом на офлайн-карте. Без точки (<see cref="Latitude"/> пусто) — дом ещё не найден на карте.</summary>
 public sealed record MapHouseDto(int Id, string Address, double? Latitude, double? Longitude, bool HasOpenFault);

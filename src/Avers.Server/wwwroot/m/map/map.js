@@ -7,6 +7,7 @@ let addressesLoading = false;
 let cityAddresses = [], addressPoints = [], addressesUnavailable = false, listedAddresses = [], mapSearchTimer, mapSearchActive = false;
 const mapAttribution = '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">участники OpenStreetMap</a>';
 let map = null, mapHouses = [], canPlace = false, mapSession = 0;
+let cataloguePreparedAt, updateReceipt;
 let mapLibraries;
 
 async function openMap(houseId) {
@@ -24,6 +25,7 @@ async function openMap(houseId) {
   } catch (err) {
     if (session !== mapSession) return;
     $("map-catalog").textContent = "Доступны дома базы Аверса";
+    $("map-admin-layer").textContent = "Не удалось открыть карту и прочитать адресный слой.";
     $("map-note").textContent = mapHouses.length
       ? "Карта недоступна на этом устройстве. Сведения о доме можно открыть через поиск по адресу."
       : err.message;
@@ -48,6 +50,11 @@ function closeMap() {
   $("map-search").value = "";
   $("map-catalog").textContent = "Поиск по адресам города";
   $("map-missing").hidden = true;
+  $("map-admin").hidden = true;
+  $("map-admin").open = false;
+  cataloguePreparedAt = updateReceipt = undefined;
+  $("map-admin-layer").textContent = "";
+  $("map-admin-update").textContent = "";
   listHouses([]);
 }
 
@@ -138,6 +145,7 @@ async function loadBuildingAddresses(session) {
   addressesLoading = true;
   addressesUnavailable = false;
   $("map-catalog").textContent = "Загружаем адреса города…";
+  $("map-admin-layer").textContent = "Читаем адресный слой…";
   searchMapAddresses();
   try {
     const response = await fetch("/api/mobile/map/buildings", { cache: "no-cache", headers: { Authorization: "Bearer " + token } });
@@ -158,6 +166,10 @@ async function loadBuildingAddresses(session) {
         if (!unique.has(entry.key)) unique.set(entry.key, entry);
       }
       cityAddresses = [...unique.values()];
+      const metadata = buildings.avers;
+      cataloguePreparedAt = metadata?.preparedAt;
+      showUpdateResult();
+      $("map-admin-layer").textContent = `Дата подготовки: ${catalogueDate(metadata?.preparedAt) || "не указана"}. Территория выгрузки: ${metadata?.coverage || "не указана"}. Адресов в поиске: ${cityAddresses.length.toLocaleString("ru")}.`;
       map.addSource("address-buildings", { type: "geojson", data: buildings, attribution: mapAttribution });
       map.addLayer({
         id: "address-buildings", type: "fill", source: "address-buildings", minzoom: 13,
@@ -181,9 +193,50 @@ async function loadBuildingAddresses(session) {
   finally {
     if (session === mapSession) {
       addressesLoading = false;
+      if (addressesUnavailable) $("map-admin-layer").textContent = "Сведения о слое недоступны.";
       $("map-catalog").textContent = addressesUnavailable ? "Справочник города недоступен" : `Адресов города: ${cityAddresses.length.toLocaleString("ru")} · офлайн`;
       searchMapAddresses();
     }
+  }
+}
+
+function catalogueDate(value) {
+  if (typeof value !== "string") return "";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "" : date.toLocaleString("ru-RU");
+}
+
+function showUpdateResult() {
+  if (updateReceipt === undefined) return;
+  let latest = updateReceipt;
+  if (catalogueDate(cataloguePreparedAt) && (!latest || Date.parse(cataloguePreparedAt) > Date.parse(latest.finishedAt))) {
+    latest = { finishedAt: cataloguePreparedAt, succeeded: true };
+  }
+  $("map-admin-update").textContent = latest
+    ? `Последнее обновление: ${catalogueDate(latest.finishedAt)} · ${latest.succeeded ? "выполнено" : "не выполнено"}.`
+    : "О последней попытке обновления нет сведений.";
+}
+
+async function loadUpdateStatus(session) {
+  const line = $("map-admin-update");
+  updateReceipt = undefined;
+  line.textContent = "Читаем результат обновления…";
+  try {
+    const response = await fetch("/api/mobile/map/buildings/status", { cache: "no-store", headers: { Authorization: "Bearer " + token } });
+    if (session !== mapSession) return;
+    if (response.status === 401) { logout(); return; }
+    if (response.status === 404) { updateReceipt = null; showUpdateResult(); return; }
+    if (!response.ok) throw new Error();
+    const result = await response.json();
+    if (session !== mapSession) return;
+    if (!catalogueDate(result.finishedAt) || typeof result.succeeded !== "boolean") {
+      line.textContent = "Не удалось прочитать результат обновления.";
+      return;
+    }
+    updateReceipt = result;
+    showUpdateResult();
+  } catch {
+    if (session === mapSession) line.textContent = "Не удалось прочитать результат обновления.";
   }
 }
 
@@ -192,6 +245,8 @@ async function loadHouses(session) {
   if (session !== mapSession) return;
   mapHouses = data.houses;
   canPlace = data.canPlace;
+  $("map-admin").hidden = !data.canViewCatalogueStatus;
+  if (data.canViewCatalogueStatus) void loadUpdateStatus(session);
   const missing = mapHouses.filter(h => h.latitude == null).length;
   $("map-missing").hidden = !canPlace || missing === 0;
   $("map-missing").textContent = `Дома без точки: ${missing}`;

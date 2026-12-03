@@ -22,6 +22,12 @@ public sealed class AversDbContext : DbContext
     private void AdvanceRevisions()
     {
         ChangeTracker.DetectChanges();
+        foreach (var entry in ChangeTracker.Entries<Subscriber>().Where(e => e.State == EntityState.Modified))
+        {
+            // Дата последней оплаты обновляется кассой независимо от полей карточки.
+            if (entry.Properties.Any(p => p.IsModified && p.Metadata.Name != nameof(Subscriber.LastPaymentDate)))
+                entry.Entity.CardRevision = checked(entry.Property(s => s.CardRevision).OriginalValue + 1);
+        }
         foreach (var entry in ChangeTracker.Entries().Where(e => e.State == EntityState.Modified && e.Metadata.FindProperty("Revision") is not null))
         {
             var revision = entry.Property("Revision");
@@ -94,6 +100,7 @@ public sealed class AversDbContext : DbContext
         model.Entity<Subscriber>(e =>
         {
             e.Property(x => x.LastPaymentDate).IsConcurrencyToken();
+            e.Property(x => x.CardRevision).IsConcurrencyToken();
             e.HasOne(x => x.House).WithMany(x => x.Subscribers).HasForeignKey(x => x.HouseId).OnDelete(DeleteBehavior.NoAction);
             e.Property(x => x.LastName).HasMaxLength(80).IsRequired();
             e.Property(x => x.FirstName).HasMaxLength(80);

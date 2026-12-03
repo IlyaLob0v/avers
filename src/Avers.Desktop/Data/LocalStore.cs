@@ -164,7 +164,11 @@ public sealed class LocalStore(IDbContextFactory<AversDbContext> db, DateOnly to
         };
         try
         {
-            SubscriberContracts.Save(ctx, s, draft, Today, ChangeLog.Who(ctx, _userId), DateTimeOffset.UtcNow, identity);
+            SubscriberContracts.Save(ctx, s, draft, Today, ChangeLog.Who(ctx, _userId), DateTimeOffset.UtcNow, identity, request.CardRevision);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            throw new StoreException("Карточка абонента изменилась.", concurrentEdit: true);
         }
         catch (DbUpdateException e) when (SubscriberIdentityEdits.IsAccountConflict(e))
         {

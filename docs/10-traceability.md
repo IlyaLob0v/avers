@@ -1,5 +1,9 @@
 # 10. Трассировка требований
 
+Совместная правка карточки проверяется в `SubscriberCardConcurrencyTests` на сервере и настольном клиенте.
+Поиск и страницы мобильного реестра проверяются в `MobileHouseDirectoryTests` и `tests/map-search.test.cjs`.
+Сведения об обновлении адресов проверяются в `MapTests` и `tests/test_map_building_addresses.py`.
+
 Статус: сверено с кодом ветки `docs/architecture-review` (последний коммит 7e59591), 06.11.2026.
 Для каждого требования из [02-requirements.md](02-requirements.md) указано, где оно сделано и каким тестом проверено.
 

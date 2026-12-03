@@ -476,7 +476,8 @@ public sealed class ServerStore(HttpClient http) : IAversStore
         }
         var message = problem?.Errors?.Values.SelectMany(x => x).FirstOrDefault()
                       ?? problem?.Detail ?? problem?.Title ?? $"Сервер ответил {(int)response.StatusCode}.";
-        throw new StoreException(message, outcomeUnknown: (int)response.StatusCode >= 500);
+        throw new StoreException(message, outcomeUnknown: (int)response.StatusCode >= 500,
+            concurrentEdit: response.StatusCode == HttpStatusCode.Conflict && problem?.Type == "urn:avers:concurrent-edit");
     }
 
     public Task<MobileTicketListDto> LoadMobileTicketsAsync(int houseId) =>
@@ -484,5 +485,5 @@ public sealed class ServerStore(HttpClient http) : IAversStore
 
     private sealed record TokenResponse(string AccessToken);
 
-    private sealed record Problem(string? Title, string? Detail, Dictionary<string, string[]>? Errors);
+    private sealed record Problem(string? Title, string? Detail, Dictionary<string, string[]>? Errors, string? Type);
 }
