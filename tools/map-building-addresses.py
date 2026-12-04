@@ -1,8 +1,10 @@
 """Convert an Overpass JSON export with building geometry into offline GeoJSON."""
 import argparse
+from datetime import datetime, timezone
 import json
 import math
 from pathlib import Path
+from uuid import uuid4
 
 
 def coordinates(points):
@@ -86,29 +88,51 @@ def building_features(elements):
         }
 
 
+def prepare(source, destination, coverage):
+    data = json.loads(source.read_text(encoding="utf-8"))
+    if data.get("remark"):
+        raise ValueError("Incomplete Overpass export. The existing catalogue was kept.")
+    count = 0
+    temporary = destination.with_name(destination.name + "." + uuid4().hex + ".tmp")
+    try:
+        with temporary.open("x", encoding="utf-8") as stream:
+            stream.write('{"type":"FeatureCollection","features":[')
+            for feature in building_features(data.get("elements", [])):
+                if count:
+                    stream.write(",")
+                json.dump(feature, stream, ensure_ascii=False, separators=(",", ":"))
+                count += 1
+            if not count:
+                raise ValueError("No addressed buildings found. The existing catalogue was kept.")
+            stream.write('],"avers":')
+            json.dump({"preparedAt": datetime.now(timezone.utc).isoformat(timespec="milliseconds"), "coverage": coverage},
+                      stream, ensure_ascii=False)
+            stream.write("}")
+        temporary.replace(destination)
+    finally:
+        temporary.unlink(missing_ok=True)
+    return count
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path)
     parser.add_argument("destination", type=Path)
+    parser.add_argument("--coverage", help="Territory included in the source export")
     args = parser.parse_args()
-    data = json.loads(args.source.read_text(encoding="utf-8"))
-    if data.get("remark"):
-        raise SystemExit("Incomplete Overpass export. The existing catalogue was kept.")
     args.destination.parent.mkdir(parents=True, exist_ok=True)
-    temporary = args.destination.with_suffix(".tmp")
-    count = 0
-    with temporary.open("w", encoding="utf-8") as stream:
-        stream.write('{"type":"FeatureCollection","features":[')
-        for feature in building_features(data.get("elements", [])):
-            if count:
-                stream.write(",")
-            json.dump(feature, stream, ensure_ascii=False, separators=(",", ":"))
-            count += 1
-        stream.write("]}")
-    if not count:
-        temporary.unlink()
-        raise SystemExit("No addressed buildings found. The existing catalogue was kept.")
-    temporary.replace(args.destination)
+    try:
+        count = prepare(args.source, args.destination, args.coverage)
+    except Exception:
+        status = Path(str(args.destination) + ".status.json")
+        receipt = status.with_name(status.name + "." + uuid4().hex + ".tmp")
+        try:
+            with receipt.open("x", encoding="utf-8") as stream:
+                json.dump({"finishedAt": datetime.now(timezone.utc).isoformat(timespec="milliseconds"), "succeeded": False}, stream)
+            receipt.replace(status)
+        finally:
+            receipt.unlink(missing_ok=True)
+        raise
     print(f"Saved {count} addressed buildings.")
 
 

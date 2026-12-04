@@ -12,7 +12,8 @@ public sealed record UpdateContractRequest(
     string? Notes,
     string? Benefit = null,
     LegalEntityRequest? LegalEntity = null,
-    SubscriberIdentityRequest? Identity = null);
+    SubscriberIdentityRequest? Identity = null,
+    long CardRevision = 0);
 
 /// <summary>Редактируемые данные абонента; отсутствие блока в запросе сохраняет прежние значения.</summary>
 public sealed record SubscriberIdentityRequest(string? LastName, string? FirstName, string? Patronymic,

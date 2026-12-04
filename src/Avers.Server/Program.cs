@@ -60,7 +60,7 @@ app.Use(async (context, next) =>
     catch (DbUpdateConcurrencyException)
     {
         await Results.Problem("Запись уже изменена другим сотрудником. Обновите сведения и повторите действие.",
-            statusCode: StatusCodes.Status409Conflict, title: "Сведения изменились").ExecuteAsync(context);
+            statusCode: StatusCodes.Status409Conflict, title: "Сведения изменились", type: "urn:avers:concurrent-edit").ExecuteAsync(context);
     }
     catch (DbUpdateException e) when (DatabaseErrors.IsReferenceConflict(e))
     {

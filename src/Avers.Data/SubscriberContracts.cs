@@ -11,13 +11,15 @@ namespace Avers.Data;
 public static class SubscriberContracts
 {
     public static void Save(AversDbContext db, Subscriber s, Subscriber draft, DateOnly today, string who, DateTimeOffset at,
-        Subscriber? identity = null)
+        Subscriber? identity = null, long? expectedRevision = null)
     {
+        var revision = expectedRevision ?? s.CardRevision;
         using var transaction = db.Database.BeginTransaction();
         Payments.LockSubscriber(db, s.Id);
-        var lastPaidAt = db.Subscribers.AsNoTracking().Where(x => x.Id == s.Id).Select(x => x.LastPaymentDate).Single();
-        var paymentDate = db.Entry(s).Property(x => x.LastPaymentDate);
-        paymentDate.CurrentValue = paymentDate.OriginalValue = lastPaidAt;
+        // Сравниваем со строкой после блокировки, даже когда запрос прочитал абонента раньше.
+        db.Entry(s).Reload();
+        if (revision != s.CardRevision)
+            throw new DbUpdateConcurrencyException("Карточка абонента изменилась.");
         var legal = draft.IsLegalEntity;
         draft.Inn = legal ? draft.Inn.Trim() : "";
         draft.Kpp = legal ? draft.Kpp.Trim() : "";

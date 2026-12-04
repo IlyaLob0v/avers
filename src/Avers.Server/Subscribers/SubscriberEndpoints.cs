@@ -160,7 +160,7 @@ public static class SubscriberEndpoints
             PaymentAge.MonthsSince(s.LastPaymentDate, today),
             PaymentAge.IsLate(s, today, warning),
             warning,
-            s.IsLegalEntity));
+            s.IsLegalEntity, s.CardRevision));
     }
 
     private static async Task<Results<Ok<List<PaymentDto>>, NotFound>> Payments(

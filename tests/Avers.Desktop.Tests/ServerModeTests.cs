@@ -19,6 +19,25 @@ public sealed class ServerModeTests : IAsyncDisposable
     private readonly SharedServer _server = new();
 
     [Fact]
+    public async Task CardConflict_TwoWorkstationsKeepBothEmployeesChanges()
+    {
+        var first = await SignIn("orlov");
+        var second = await SignIn("admin");
+        first.EditNotes = "Звонили в первую смену";
+        second.EditSubscriberPhone = "1234567890";
+        await first.SaveCardCommand.ExecuteAsync(null);
+        await second.SaveCardCommand.ExecuteAsync(null);
+
+        Assert.Contains("Примечание: Звонили в первую смену", second.CardConflictNotice);
+        Assert.Equal("Звонили в первую смену", second.EditNotes);
+        Assert.Equal("1234567890", second.EditSubscriberPhone);
+        await second.SaveCardCommand.ExecuteAsync(null);
+        var saved = _server.WithDb(db => db.Subscribers.Single(s => s.Id == second.SelectedSubscriber!.Id));
+        Assert.Equal(("Звонили в первую смену", "1234567890"), (saved.Notes, saved.Phone));
+        Assert.Empty(second.CardConflictNotice);
+    }
+
+    [Fact]
     public async Task PaymentOfOneEmployee_IsSeenByAnother()
     {
         var cashier = await SignIn("orlov");

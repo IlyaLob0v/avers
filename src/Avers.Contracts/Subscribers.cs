@@ -55,7 +55,8 @@ public sealed record SubscriberCard(
     int? MonthsSinceLastPayment,
     bool IsPaymentLate,
     int PaymentWarningMonths,
-    bool IsLegalEntity);
+    bool IsLegalEntity,
+    long CardRevision = 0);
 
 /// <summary>Месяц лицевого счёта: начислено по тарифу и сколько внесено.</summary>
 public sealed record PaymentDto(

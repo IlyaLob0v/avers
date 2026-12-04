@@ -71,7 +71,7 @@ public static class ApartmentEndpoints
         };
         try
         {
-            SubscriberContracts.Save(db, s, draft, time.Today(), ChangeLog.Who(db, user.AppUserId()), time.GetUtcNow(), identity);
+            SubscriberContracts.Save(db, s, draft, time.Today(), ChangeLog.Who(db, user.AppUserId()), time.GetUtcNow(), identity, request.CardRevision);
         }
         catch (DbUpdateException e) when (SubscriberIdentityEdits.IsAccountConflict(e))
         {

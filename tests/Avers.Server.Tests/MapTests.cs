@@ -10,6 +10,30 @@ namespace Avers.Server.Tests;
 
 public class MapTests
 {
+    [Fact]
+    public async Task CatalogueUpdateResult_IsVisibleOnlyToAdministrator()
+    {
+        var target = Path.Combine(Path.GetTempPath(), $"avers-map-{Guid.NewGuid():N}.geojson");
+        var receipt = target + ".status.json";
+        const string result = """{"finishedAt":"2026-12-01T04:30:00Z","succeeded":false}""";
+        try
+        {
+            await using var app = new AversApp();
+            using var configured = app.WithWebHostBuilder(b => b.UseSetting("Avers:MapBuildingsFile", target));
+            using var admin = await LoginAsync(configured, "admin");
+            const string url = "/api/mobile/map/buildings/status";
+            Assert.Equal(HttpStatusCode.NotFound, (await admin.GetAsync(url)).StatusCode);
+            await File.WriteAllTextAsync(receipt, result);
+            using var reader = await LoginAsync(configured, "novikov");
+            Assert.Equal(HttpStatusCode.Forbidden, (await reader.GetAsync(url)).StatusCode);
+            Assert.Equal(result, await admin.GetStringAsync(url));
+        }
+        finally
+        {
+            File.Delete(receipt);
+        }
+    }
+
     [Theory]
     [InlineData("/m/")]
     [InlineData("/m/index.html")]

@@ -186,8 +186,9 @@ public interface IAversStore
     Task<MobileTicketListDto> LoadMobileTicketsAsync(int houseId);
 }
 
-public sealed class StoreException(string message, bool outcomeUnknown = false) : Exception(message)
+public sealed class StoreException(string message, bool outcomeUnknown = false, bool concurrentEdit = false) : Exception(message)
 {
+    public bool ConcurrentEdit { get; } = concurrentEdit;
     public bool OutcomeUnknown { get; } = outcomeUnknown;
 }
 

@@ -5,6 +5,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from datetime import datetime
 
 SCRIPT = Path(__file__).resolve().parents[1] / "tools" / "map-building-addresses.py"
 spec = importlib.util.spec_from_file_location("map_addresses", SCRIPT)
@@ -17,6 +18,34 @@ def points(values):
 
 
 class AddressImportTests(unittest.TestCase):
+    def test_prepared_catalogue_and_failed_refresh_are_distinct(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source, target = Path(directory) / "in.json", Path(directory) / "buildings.geojson"
+            source.write_text(json.dumps({"elements": [{"type": "node", "lat": 55, "lon": 73,
+                "tags": {"addr:street": "Тестовая", "addr:housenumber": "1"}}]}), encoding="utf-8")
+            command = [sys.executable, str(SCRIPT), str(source), str(target), "--coverage", "Омск"]
+            subprocess.run(command, check=True, capture_output=True)
+            installed = target.read_bytes()
+            metadata = json.loads(installed)["avers"]
+            self.assertEqual(metadata["coverage"], "Омск")
+            self.assertIsNotNone(datetime.fromisoformat(metadata["preparedAt"]).tzinfo)
+            status = Path(str(target) + ".status.json")
+            self.assertFalse(status.exists())
+            source.write_text('{"remark":"timeout"}', encoding="utf-8")
+            self.assertNotEqual(subprocess.run(command, capture_output=True).returncode, 0)
+            self.assertEqual(target.read_bytes(), installed)
+            self.assertFalse(json.loads(status.read_text())["succeeded"])
+
+    def test_success_commits_without_separate_receipt(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source, target = Path(directory) / "in.json", Path(directory) / "buildings.geojson"
+            target.write_bytes(b"old")
+            Path(str(target) + ".status.json").mkdir()  # Запись квитанции недоступна.
+            source.write_text(json.dumps({"elements": [{"type": "node", "lat": 55, "lon": 73,
+                "tags": {"addr:street": "Тестовая", "addr:housenumber": "1"}}]}), encoding="utf-8")
+            subprocess.run([sys.executable, str(SCRIPT), str(source), str(target)], check=True, capture_output=True)
+            self.assertIn("preparedAt", json.loads(target.read_bytes())["avers"])
+
     def test_address_node_does_not_need_building_tag(self):
         features = list(module.building_features([{
             "type": "node", "lat": 55, "lon": 73.4,
