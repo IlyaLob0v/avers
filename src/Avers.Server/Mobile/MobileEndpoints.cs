@@ -37,7 +37,10 @@ public static class MobileEndpoints
 
         var matches = db.Houses.AsNoTracking().Select(h => new
         {
-            h.Id, h.StreetId, Street = h.Street.Name, h.Number,
+            h.Id,
+            h.StreetId,
+            Street = h.Street.Name,
+            h.Number,
             Address = "ул. " + h.Street.Name + ", д. " + h.Number
         });
         var words = (q ?? "").ToLowerInvariant().Replace('ё', 'е').Replace('.', ' ').Replace(',', ' ')
