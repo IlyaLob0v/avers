@@ -39,12 +39,80 @@ class AddressImportTests(unittest.TestCase):
     def test_success_commits_without_separate_receipt(self):
         with tempfile.TemporaryDirectory() as directory:
             source, target = Path(directory) / "in.json", Path(directory) / "buildings.geojson"
-            target.write_bytes(b"old")
+            target.write_text('{"type":"FeatureCollection","features":[]}', encoding="utf-8")
             Path(str(target) + ".status.json").mkdir()  # Запись квитанции недоступна.
             source.write_text(json.dumps({"elements": [{"type": "node", "lat": 55, "lon": 73,
                 "tags": {"addr:street": "Тестовая", "addr:housenumber": "1"}}]}), encoding="utf-8")
             subprocess.run([sys.executable, str(SCRIPT), str(source), str(target)], check=True, capture_output=True)
             self.assertIn("preparedAt", json.loads(target.read_bytes())["avers"])
+
+    def test_preview_install_and_repeat_keep_manual_aliases_locality_and_distinct_houses(self):
+        ring = [(73, 55), (73.01, 55), (73.01, 55.01), (73, 55.01), (73, 55)]
+        tags = {"building": "yes", "addr:street": "Главная улица", "addr:housenumber": "4",
+                "addr2:place": "Новая площадь", "addr2:housenumber": "7"}
+        fresh = {"type": "way", "id": 87, "tags": tags, "geometry": points(ring)}
+        existing = {"type": "Feature", "properties": {"address": "Главная улица, 4", "housenumber": "4",
+                     "locality": "Село"}, "geometry":{"type":"MultiPolygon","coordinates":[[ring[::-1]]]}}
+        manual = {"type": "Feature", "properties": {"address": "Боковая улица, 1", "housenumber": "1",
+                   "osm_source": "way/87", "address_source": "реестр"}, "geometry":{"type":"Point","coordinates":[73.005,55.005]}}
+        far = {"type": "node", "id": 99, "tags":{"addr:street":"Главная улица","addr:housenumber":"4"},
+               "lon": 80, "lat": 55}
+        with tempfile.TemporaryDirectory() as directory:
+            target, source = Path(directory) / "buildings.geojson", Path(directory) / "source.json"
+            target.write_text(json.dumps({"type":"FeatureCollection","features":[existing,manual],
+                                          "avers":{"coverage":"Омская область"}}), encoding="utf-8")
+            source.write_text(json.dumps({"elements":[fresh,far]}), encoding="utf-8")
+            cmd = [sys.executable, str(SCRIPT), str(source), str(target)]
+            original = target.read_bytes()
+            preview = subprocess.run(cmd + ["--dry-run"], capture_output=True, check=True)
+            self.assertEqual(target.read_bytes(), original)
+            self.assertEqual(len(list(Path(directory).iterdir())), 2)
+            result = subprocess.run(cmd, capture_output=True, check=True)
+            self.assertEqual(result.stdout, preview.stdout)
+            catalogue = json.loads(target.read_bytes())
+            self.assertEqual(catalogue["avers"]["coverage"], "Омская область")
+            installed = catalogue["features"]
+            primary, preserved, alias, other = installed
+            self.assertEqual(preserved, manual)
+            self.assertEqual(primary["properties"]["osm_source"], "way/87")
+            self.assertEqual(primary["properties"]["locality"], "Село")
+            self.assertEqual(alias["properties"]["locality"], "Село")
+            self.assertEqual(alias["properties"]["address_role"], "alternative")
+            self.assertEqual(alias["properties"]["osm_source"], "way/87")
+            self.assertTrue(module.inside(alias["geometry"]["coordinates"], ring))
+            self.assertEqual(other["properties"]["osm_source"], "node/99")
+            subprocess.run(cmd, capture_output=True, check=True)
+            self.assertEqual(json.loads(target.read_bytes())["features"], installed)
+            # A later export also carries the manually verified address.
+            tags.update({"addr3:street":"Боковая улица","addr3:housenumber":"1"})
+            source.write_text(json.dumps({"elements":[fresh,far]}), encoding="utf-8")
+            subprocess.run(cmd, capture_output=True, check=True)
+            self.assertEqual(json.loads(target.read_bytes())["features"], installed)
+
+    def test_alias_label_avoids_courtyard_and_duplicate_name(self):
+        outer = [(0, 0), (10, 0), (10, 10), (0, 10), (0, 0)]
+        hole = [(1, 1), (9, 1), (9, 9), (1, 9), (1, 1)]
+        tags = {"type": "multipolygon", "building": "yes", "addr:street": "Первая",
+                "addr:housenumber": "6", "addr2:street": "Первая", "addr2:housenumber": "6",
+                "addr3:street": "Вторая", "addr3:housenumber": "9", "addr:city": "Омск"}
+        relation = {"type": "relation", "id": 1, "tags":tags, "members":[
+            {"type":"way","role":"outer","geometry":points(outer)},
+            {"type":"way","role":"inner","geometry":points(hole)}]}
+        primary, alias = module.building_features([relation])
+        self.assertEqual(primary["geometry"]["type"], "MultiPolygon")
+        self.assertTrue(module.inside(alias["geometry"]["coordinates"], outer))
+        self.assertFalse(module.inside(alias["geometry"]["coordinates"], hole))
+        self.assertEqual(alias["properties"]["locality"], "Омск")
+
+    def test_invalid_installed_catalogue_is_not_silently_overwritten(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source, target = Path(directory) / "in.json", Path(directory) / "buildings.geojson"
+            target.write_bytes(b"damaged")
+            source.write_text(json.dumps({"elements":[{"type":"node","lon":73,"lat":55,
+                 "tags":{"addr:street":"Тестовая","addr:housenumber":"1"}}]}), encoding="utf-8")
+            result = subprocess.run([sys.executable, str(SCRIPT), str(source), str(target)], capture_output=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(target.read_bytes(), b"damaged")
 
     def test_address_node_does_not_need_building_tag(self):
         features = list(module.building_features([{
