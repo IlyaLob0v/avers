@@ -5,6 +5,7 @@
 const Omsk = [73.37, 54.99];
 let addressesLoading = false;
 let cityAddresses = [], addressPoints = [], addressesUnavailable = false, listedAddresses = [], mapSearchTimer, mapSearchActive = false;
+let addressGroups = [], groupsByAddress = new Map(), linkedHouses = new Set();
 const mapAttribution = '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">участники OpenStreetMap</a>';
 let map = null, mapHouses = [], canPlace = false, mapSession = 0;
 let cataloguePreparedAt, updateReceipt;
@@ -43,6 +44,9 @@ function closeMap() {
   mapHouses = [];
   cityAddresses = [];
   addressPoints = [];
+  addressGroups = [];
+  groupsByAddress.clear();
+  linkedHouses.clear();
   addressesLoading = addressesUnavailable = false;
   mapSearchActive = false;
   clearTimeout(mapSearchTimer);
@@ -154,18 +158,7 @@ async function loadBuildingAddresses(session) {
     if (response.ok) {
       const buildings = await response.json();
       if (session !== mapSession) return;
-      const unique = new Map();
-      addressPoints = [];
-      for (const feature of buildings.features ?? []) {
-        const address = feature.properties?.address;
-        const center = buildingCenter(feature.geometry?.coordinates);
-        if (typeof address !== "string" || !address || !center) continue;
-        feature.properties.housenumber ??= address.slice(address.lastIndexOf(",") + 1).trim().replace(/^д\.\s*/i, "");
-        if (feature.geometry.type === "Point") addressPoints.push(feature);
-        const entry = addressEntry(address, center);
-        if (!unique.has(entry.key)) unique.set(entry.key, entry);
-      }
-      cityAddresses = [...unique.values()];
+      indexBuildingAddresses(buildings.features ?? []);
       const metadata = buildings.avers;
       cataloguePreparedAt = metadata?.preparedAt;
       showUpdateResult();
@@ -244,6 +237,7 @@ async function loadHouses(session) {
   const data = await api("/api/mobile/map/houses");
   if (session !== mapSession) return;
   mapHouses = data.houses;
+  linkMapHouses();
   canPlace = data.canPlace;
   $("map-admin").hidden = !data.canViewCatalogueStatus;
   if (data.canViewCatalogueStatus) void loadUpdateStatus(session);
@@ -281,17 +275,28 @@ function addressText(text) {
 const streetText = text => addressText(text).replace(/(\d+)\s*-?\s*[яй](?=\s|$)/g, "$1");
 const houseNumber = text => simple(text).replace(/корпус|корп/g, "к").replace(/строение|стр/g, "с").replace(/\s+/g, "");
 
-function addressEntry(address, center, house) {
-  const comma = address.lastIndexOf(",");
+const localityName = value => simple(value).replace(/^(?:г|город|с|село|п|поселок|рп|д|деревня)\s+/, "");
+
+function addressEntry(address, center, house, suppliedLocality, suppliedNumber) {
+  const suffix = ", " + suppliedNumber;
+  const comma = suppliedNumber && address.endsWith(suffix) ? address.length - suffix.length : address.lastIndexOf(",");
   const streetAddress = comma < 0 ? address : address.slice(0, comma);
-  const street = streetText(streetAddress);
-  const type = simple(streetAddress).split(" ").map(word => streetTypes[word]).find(Boolean) ?? "улица";
+  const firstComma = streetAddress.indexOf(",");
+  const prefix = firstComma < 0 ? "" : streetAddress.slice(0, firstComma).trim();
+  const writtenLocality = prefix && (localityName(prefix) === localityName(suppliedLocality || "Омск")
+    || /^(?:город|село|поселок|деревня|г\.|с\.|п\.)\s/i.test(prefix)) ? prefix : "";
+  const streetName = writtenLocality ? streetAddress.slice(firstComma + 1) : streetAddress;
+  const locality = suppliedLocality || writtenLocality;
+  const label = locality && !writtenLocality ? locality + ", " + address : address;
+  const street = streetText(locality + " " + streetName);
+  const type = simple(streetName).split(" ").map(word => streetTypes[word]).find(Boolean) ?? "улица";
   const number = comma < 0 ? "" : houseNumber(addressText(address.slice(comma + 1)));
   const compact = street.replaceAll(" ", "");
-  return { address, center, house, street, compact, number, full: addressText(address), key: type + "|" + compact + "|" + number };
+  const key = type + "|" + streetText(streetName).replaceAll(" ", "") + "|" + number;
+  return { address: label, center, house, locality, street, compact, number, full: addressText(label), key };
 }
 
-function buildingCenter(coordinates) {
+function buildingBounds(coordinates) {
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
   function visit(values) {
     if (!Array.isArray(values)) return;
@@ -303,7 +308,90 @@ function buildingCenter(coordinates) {
     } else for (const child of values) visit(child);
   }
   visit(coordinates);
-  return minX === Infinity ? null : [(minX + maxX) / 2, (minY + maxY) / 2];
+  return minX === Infinity ? null : [minX, minY, maxX, maxY];
+}
+
+function indexBuildingAddresses(features) {
+  const identities = new Map(), records = [], points = [], polygons = [];
+  addressGroups = [];
+  addressPoints = [];
+  groupsByAddress = new Map();
+  for (const feature of features) {
+    const address = feature.properties?.address;
+    const bounds = buildingBounds(feature.geometry?.coordinates);
+    if (typeof address !== "string" || !address || !bounds) continue;
+    const center = [(bounds[0] + bounds[2]) / 2, (bounds[1] + bounds[3]) / 2];
+    const entry = addressEntry(address, center, null, feature.properties.locality, feature.properties.housenumber);
+    feature.properties.housenumber ??= address.slice(address.lastIndexOf(",") + 1).trim().replace(/^д\.\s*/i, "");
+    const identity = feature.properties.osm_source || JSON.stringify(feature.geometry);
+    let group = identities.get(identity);
+    if (!group) {
+      group = { id: addressGroups.length, geometry: feature.geometry, labels: new Map() };
+      identities.set(identity, group);
+      addressGroups.push(group);
+    }
+    const record = { entry, group, feature, bounds };
+    records.push(record);
+    if (feature.geometry.type === "Point") {
+      points.push(record);
+      addressPoints.push(feature);
+    } else {
+      group.geometry = feature.geometry;
+      polygons.push(record);
+    }
+  }
+  // A separate address node belongs to a footprint only when exactly one building contains it.
+  points.sort((a, b) => a.entry.center[0] - b.entry.center[0]);
+  for (const { bounds, feature, group } of polygons) {
+    let lo = 0, hi = points.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (points[mid].entry.center[0] < bounds[0]) lo = mid + 1; else hi = mid;
+    }
+    for (let i = lo; i < points.length && points[i].entry.center[0] <= bounds[2]; i++) {
+      const { group: node, entry: { center } } = points[i];
+      if (node.geometry.type !== "Point" || center[1] < bounds[1] || center[1] > bounds[3]) continue;
+      if (containsAddressPoint(feature.geometry, center)) {
+        node.footprint = node.footprint === undefined || node.footprint === group ? group : null;
+      }
+    }
+  }
+  for (const { entry, group, feature } of records) {
+    const building = group.footprint || group;
+    feature.properties.aversGroup = building.id;
+    entry.group = building;
+    const previous = building.labels.get(entry.key);
+    if (!previous || !previous.locality && entry.locality) building.labels.set(entry.key, entry);
+    let matches = groupsByAddress.get(entry.key);
+    if (!matches) groupsByAddress.set(entry.key, matches = new Set());
+    matches.add(building);
+  }
+  cityAddresses = addressGroups.flatMap(group => [...group.labels.values()]);
+  linkMapHouses();
+}
+
+function linkMapHouses() {
+  linkedHouses = new Set();
+  for (const group of addressGroups) group.house = undefined;
+  for (const house of mapHouses) {
+    const own = addressEntry(house.address, null, house);
+    const groups = groupsByAddress.get(own.key);
+    if (!groups) continue;
+    const candidates = [...groups].filter(group => {
+      if (house.latitude == null || house.longitude == null) {
+        const locality = group.labels.get(own.key).locality;
+        return locality && localityName(locality) === localityName(own.locality || "Омск");
+      }
+      const point = [house.longitude, house.latitude];
+      return group.geometry.type === "Point" ? group.geometry.coordinates.every((v, i) => v === point[i])
+        : containsAddressPoint(group.geometry, point);
+    });
+    if (candidates.length === 1) {
+      const group = candidates[0];
+      group.house = group.house === undefined ? house : null;
+    }
+  }
+  for (const group of addressGroups) if (group.house) linkedHouses.add(group.house.id);
 }
 
 function listHouses(houses, note) {
@@ -318,7 +406,10 @@ function listHouses(houses, note) {
   $("map-search").setAttribute("aria-expanded", String(!list.hidden));
   for (const h of listedAddresses) {
     const b = document.createElement("button");
-    b.textContent = h.address + (h.latitude == null && !h.center ? " · нет на карте" : "");
+    let label = h.address;
+    if (h.ambiguous && h.center) label += " · " + h.center.slice().reverse().map(v => v.toFixed(5)).join(", ");
+    if (h.ambiguous && h.house) label += " · дом Аверса";
+    b.textContent = label + (h.latitude == null && !h.center ? " · нет на карте" : "");
     b.onclick = () => selectAddress(h);
     const li = document.createElement("li");
     li.append(b);
@@ -328,26 +419,37 @@ function listHouses(houses, note) {
 
 function searchMapAddresses() {
   if (!mapSearchActive) return;
-  const text = addressText($("map-search").value);
+  const query = $("map-search").value;
+  const text = addressText(query);
   if (!text) { listHouses([]); return; }
   const match = /(?:^|\s)(\d+\s*[а-яa-z]?(?:[/-]\d+\s*[а-яa-z]?)*(?:\s*(?:к|корпус|корп|строение|стр|с)\s*\d+\s*[а-яa-z]?)?)$/.exec(text);
   const number = match ? houseNumber(match[1]) : "";
   const words = streetText(match ? text.slice(0, match.index) : text).split(" ").filter(Boolean);
-  const matches = entry => entry.full === text || words.every(word => /^\d+$/.test(word)
+  const asksForOmsk = simple(query).split(" ").includes("омск");
+  const matches = entry => (!asksForOmsk || !entry.locality || simple(entry.locality).split(" ").includes("омск")) &&
+    (entry.full === text || words.every(word => /^\d+$/.test(word)
     ? (" " + entry.street + " ").includes(" " + word + " ") : entry.compact.includes(word)) && (!number ||
-    entry.number.startsWith(number) && !/\d/.test(entry.number.charAt(number.length)));
-  const found = new Map(cityAddresses.filter(matches).map(entry => [entry.key, entry]));
+    entry.number.startsWith(number) && !/\d/.test(entry.number.charAt(number.length))));
+  const rows = cityAddresses.filter(matches).map(entry => ({ ...entry, house: entry.group.house }));
   for (const h of mapHouses) {
+    if (linkedHouses.has(h.id)) continue;
     const entry = addressEntry(h.address, h.latitude == null ? null : [h.longitude, h.latitude], h);
-    if (!matches(entry)) continue;
-    entry.center ??= found.get(entry.key)?.center;
-    found.set(entry.key, entry);
+    if (matches(entry)) rows.push(entry);
   }
-  const rows = [...found.values()].sort((a, b) => Number(b.number === number) - Number(a.number === number)
+  const labels = new Set(), keys = new Set(), duplicates = new Set(), ambiguousKeys = new Set();
+  for (const row of rows) {
+    const label = row.key + "|" + localityName(row.locality);
+    if (keys.has(row.key)) ambiguousKeys.add(row.key);
+    if (labels.has(label)) duplicates.add(label);
+    keys.add(row.key);
+    labels.add(label);
+  }
+  for (const row of rows) row.ambiguous = duplicates.has(row.key + "|" + localityName(row.locality)) || !row.locality && ambiguousKeys.has(row.key);
+  rows.sort((a, b) => Number(b.number === number) - Number(a.number === number)
     || a.address.localeCompare(b.address, "ru", { numeric: true }));
   const note = addressesLoading ? "Загружаются адреса города…" : addressesUnavailable
     ? "Адресный справочник города недоступен. Доступны дома Аверса; обратитесь к администратору."
-    : rows.length ? "" : "Ничего не найдено. Проверьте улицу и номер дома.";
+    : rows.length > 1 ? "Выберите нужный дом в списке." : rows.length ? "" : "Ничего не найдено. Проверьте улицу и номер дома.";
   listHouses(rows, note);
 }
 
@@ -375,7 +477,11 @@ $("map-search").addEventListener("keydown", e => {
   if (e.key === "Enter" && !e.isComposing) {
     clearTimeout(mapSearchTimer);
     searchMapAddresses();
-    if (listedAddresses.length) { e.preventDefault(); selectAddress(listedAddresses[0]); }
+    if (listedAddresses.length) {
+      e.preventDefault();
+      if (listedAddresses.length === 1 && !addressesLoading) selectAddress(listedAddresses[0]);
+      else $("map-results").querySelector("button")?.focus();
+    }
   }
   if (e.key === "Escape") { mapSearchActive = false; listHouses([]); }
 });
@@ -444,11 +550,23 @@ function showBuildingAddress(e) {
     ? map.queryRenderedFeatures(e.point, { layers: ["address-labels", "address-buildings"] })[0] : null;
   const building = addressed ?? map.queryRenderedFeatures(e.point).find(f => f.sourceLayer === "buildings");
   if (!building) return;
-  const address = addressed?.properties.address || [...new Set(addressPoints
-    .filter(feature => containsAddressPoint(building.geometry, feature.geometry.coordinates))
-    .map(feature => feature.properties.address))].join("; ");
+  const groups = new Set();
+  if (addressed) {
+    const group = addressGroups[addressed.properties.aversGroup];
+    if (group) groups.add(group);
+  } else {
+    for (const point of addressPoints) {
+      if (containsAddressPoint(building.geometry, point.geometry.coordinates)) groups.add(addressGroups[point.properties.aversGroup]);
+    }
+  }
+  const labels = new Set(), houses = new Set();
+  for (const group of groups) {
+    for (const entry of group.labels.values()) labels.add(entry.address);
+    if (group.house) houses.add(group.house);
+  }
+  const address = [...labels].join("; ") || addressed?.properties.address;
   const number = building.properties?.addr_housenumber;
-  showAddressPopup(address || (number ? "Дом № " + number : "Здание"), e.lngLat, null,
+  showAddressPopup(address || (number ? "Дом № " + number : "Здание"), e.lngLat, houses.size === 1 ? [...houses][0] : null,
     address ? "" : addressesLoading ? "Адреса зданий загружаются… Нажмите ещё раз." : "Полный адрес отсутствует в загруженных данных.");
 }
 

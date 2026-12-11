@@ -20,6 +20,7 @@ function browser(features, houses = [], response) {
     replaceChildren(...nodes) { this.children = nodes; }
     addEventListener(name, action) { this.events[name] = action; }
     setAttribute(name, value) { this[name] = value; }
+    querySelector(tag) { return this.children.flatMap(li => li.children).find(child => child.tagName === tag); }
     focus() { this.focused = true; }
   }
   const elements = new Map();
@@ -165,13 +166,83 @@ test('Часть улицы, буква, дробь и корпус в номе�
 
 test('Сохраняет собственную точку Аверса и убирает дубли городского адреса', async () => {
   const page = browser([building('Омск, улица Ильичёва, 4А'), building('улица Ильичёва, 4А')],
-    [{ id: 7, address: 'ул. Ильичёва, д. 4А', latitude: 55.1, longitude: 73.3 }]);
+    [{ id: 7, address: 'ул. Ильичёва, д. 4А', latitude: 55.0005, longitude: 73.4005 }]);
   await page.load();
   page.search('ильичева 4а');
   assert.equal(page.buttons().length, 1);
   page.buttons()[0].onclick();
-  assert.equal(page.context.destination.center[0], 73.3);
+  assert.equal(page.context.destination.center[0], 73.4005);
   assert.equal(page.context.lastPopup.box.children[1].textContent, 'Сведения о доме');
+});
+
+test('Одноимённые дома с разными координатами остаются в списке до выбора, включая собственную точку', async () => {
+  const first = building('улица Ленина, 44', 73.3), second = building('улица Ленина, 44', 73.5);
+  const house = { id: 8, address: 'ул. Ленина, д. 44', latitude: 55.1, longitude: 73.2 };
+  const page = browser([first, second], [house]);
+  await page.load();
+  page.search('ленина 44');
+  assert.equal(page.buttons().length, 3);
+  assert.ok(page.buttons().some(b => b.textContent.includes('73.50100')));
+  const own = page.buttons().find(b => b.textContent.includes('дом Аверса'));
+  assert.ok(own.textContent.includes('73.20000'));
+  page.context.$('map-search').events.keydown({ key: 'Enter', preventDefault() {} });
+  assert.equal(page.context.destination, undefined);
+  assert.ok(page.buttons()[0].focused);
+  own.onclick();
+  assert.equal(page.context.destination.center[0], 73.2);
+});
+
+test('Выбор населённого пункта и второй адрес ведут к правильному дому и карточке', async () => {
+  const primary = building('Ленинградская площадь, 2');
+  const node = { type: 'Feature', properties: { address: 'улица Ленина, 44', osm_source: 'node/10' },
+    geometry: { type: 'Point', coordinates: [73.401, 55.001] } };
+  const rural = building('улица Ленина, 44', 73.5);
+  primary.properties.locality = node.properties.locality = 'Омск';
+  rural.properties.locality = 'Пушкино';
+  const house = { id: 8, address: 'ул. Ленина, д. 44', latitude: 55.001, longitude: 73.401 };
+  const page = browser([primary, node, rural], [house]);
+  await page.load();
+  page.search('ленина 44');
+  assert.deepEqual(page.buttons().map(b => b.textContent), ['Омск, улица Ленина, 44', 'Пушкино, улица Ленина, 44']);
+  page.search('г. Омск, Ленина 44');
+  assert.equal(page.buttons().length, 1);
+  page.search('Пушкино Ленина 44');
+  page.buttons()[0].onclick();
+  assert.equal(page.context.lastPopup.box.children.length, 1);
+  page.search('ленинградская 2');
+  page.buttons()[0].onclick();
+  page.context.lastPopup.box.children[1].onclick();
+  assert.equal(page.context.openedHouse, 8);
+  page.context.fakeMap.queryRenderedFeatures = (_, options) => options?.layers[0] === 'houses' ? [] : [primary];
+  vm.runInContext('showBuildingAddress({ point: {}, lngLat: [73.401, 55.001] })', page.context);
+  assert.match(page.context.lastPopup.box.children[0].textContent, /Ленинградская площадь, 2; Омск, улица Ленина, 44/);
+  page.context.openedHouse = null;
+  page.context.lastPopup.box.children[1].onclick();
+  assert.equal(page.context.openedHouse, 8);
+});
+
+test('Второй адрес одного OSM-объекта связан с карточкой при загрузке точки раньше контура', async () => {
+  const primary = building('2-я улица Челюскинцев, 21');
+  primary.properties.osm_source = 'way/31';
+  const alias = { type: 'Feature', properties: { address: 'Авангардная улица, 12', osm_source: 'way/31' },
+    geometry: { type: 'Point', coordinates: [73.401, 55.001] } };
+  const page = browser([alias, primary], [{ id: 1, address: 'ул. Авангардная, д. 12', latitude: 55.001, longitude: 73.401 }]);
+  await page.load();
+  page.search('челюскинцев 21');
+  page.buttons()[0].onclick();
+  page.context.lastPopup.box.children[1].onclick();
+  assert.equal(page.context.openedHouse, 1);
+});
+
+test('Неотмеченный дом нельзя привязать к произвольной одноимённой точке', async () => {
+  const house = { id: 1, address: 'ул. Ленина, д. 44', latitude: null, longitude: null };
+  const page = browser([building('улица Ленина, 44', 73.3), building('улица Ленина, 44', 73.5)], [house]);
+  await page.load();
+  page.search('ленина 44');
+  assert.equal(page.buttons().length, 3);
+  assert.ok(page.buttons().some(b => b.textContent.includes('нет на карте')));
+  page.buttons().find(b => !b.textContent.includes('нет на карте')).onclick();
+  assert.equal(page.context.lastPopup.box.children.length, 1);
 });
 
 test('Повторяет запрос после загрузки адресов, введённых пользователем заранее', async () => {
@@ -262,7 +333,9 @@ test('Различает номера улиц, находит слитный а
 
 test('Неотмеченный дом Аверса находится по зданию без записи новых координат', async () => {
   const house = { id: 7, address: 'ул. Ильичёва, д. 4А', latitude: null, longitude: null };
-  const page = browser([building('улица Ильичёва, 4А')], [house]);
+  const feature = building('улица Ильичёва, 4А');
+  feature.properties.locality = 'Омск';
+  const page = browser([feature], [house]);
   await page.load();
   page.search('ильичева4а');
   assert.equal(page.buttons().length, 1);
@@ -270,6 +343,15 @@ test('Неотмеченный дом Аверса находится по зд�
   assert.ok(page.context.destination);
   assert.equal(house.latitude, null);
   assert.equal(page.context.lastPopup.box.children[1].textContent, 'Сведения о доме');
+});
+
+test('Один адрес без населённого пункта не определяет место дома Аверса', async () => {
+  const house = { id: 7, address: 'ул. Ильичёва, д. 4А', latitude: null, longitude: null };
+  const page = browser([building('улица Ильичёва, 4А')], [house]);
+  await page.load();
+  page.search('ильичева4а');
+  assert.equal(page.buttons().length, 2);
+  assert.ok(page.buttons().some(button => button.textContent.includes('нет на карте')));
 });
 
 test('Ищет адрес в конце каталога из 56 тысяч зданий', async () => {
