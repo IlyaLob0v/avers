@@ -380,7 +380,7 @@ function linkMapHouses() {
     const candidates = [...groups].filter(group => {
       if (house.latitude == null || house.longitude == null) {
         const locality = group.labels.get(own.key).locality;
-        return !locality || localityName(locality) === localityName(own.locality || "Омск");
+        return locality && localityName(locality) === localityName(own.locality || "Омск");
       }
       const point = [house.longitude, house.latitude];
       return group.geometry.type === "Point" ? group.geometry.coordinates.every((v, i) => v === point[i])

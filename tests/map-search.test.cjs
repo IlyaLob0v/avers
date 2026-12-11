@@ -333,7 +333,9 @@ test('Различает номера улиц, находит слитный а
 
 test('Неотмеченный дом Аверса находится по зданию без записи новых координат', async () => {
   const house = { id: 7, address: 'ул. Ильичёва, д. 4А', latitude: null, longitude: null };
-  const page = browser([building('улица Ильичёва, 4А')], [house]);
+  const feature = building('улица Ильичёва, 4А');
+  feature.properties.locality = 'Омск';
+  const page = browser([feature], [house]);
   await page.load();
   page.search('ильичева4а');
   assert.equal(page.buttons().length, 1);
@@ -341,6 +343,15 @@ test('Неотмеченный дом Аверса находится по зд�
   assert.ok(page.context.destination);
   assert.equal(house.latitude, null);
   assert.equal(page.context.lastPopup.box.children[1].textContent, 'Сведения о доме');
+});
+
+test('Один адрес без населённого пункта не определяет место дома Аверса', async () => {
+  const house = { id: 7, address: 'ул. Ильичёва, д. 4А', latitude: null, longitude: null };
+  const page = browser([building('улица Ильичёва, 4А')], [house]);
+  await page.load();
+  page.search('ильичева4а');
+  assert.equal(page.buttons().length, 2);
+  assert.ok(page.buttons().some(button => button.textContent.includes('нет на карте')));
 });
 
 test('Ищет адрес в конце каталога из 56 тысяч зданий', async () => {

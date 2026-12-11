@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 import json
 import math
 import os
+import sys
 from pathlib import Path
 from uuid import uuid4
 
@@ -244,6 +245,8 @@ def prepare(source, destination, coverage, dry_run=False):
 
 
 def main():
+    if not sys.stdout.isatty():
+        sys.stdout.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path)
     parser.add_argument("destination", type=Path)
