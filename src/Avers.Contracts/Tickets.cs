@@ -33,7 +33,8 @@ public sealed record TicketDto(
     int? AcceptedByUserId = null,
     string SubscriberLastName = "",
     string SubscriberFirstName = "",
-    string SubscriberPatronymic = "");
+    string SubscriberPatronymic = "",
+    long Revision = 0);
 
 /// <summary>
 /// Квартира открытой заявки (REQ-ADS-15): ФИО, лицевой счёт, договор (номер, даты, с кем), последняя оплата, примечание.
@@ -87,7 +88,8 @@ public sealed record UpdateTicketRequest(
     int? HouseId = null,
     string? Section = null,
     string? Apartment = null,
-    string? Phone = null);
+    string? Phone = null,
+    long? Revision = null);
 
 /// <summary>Адрес и контакт заявителя при исправлении принятой заявки; карточка абонента не изменяется.</summary>
 public sealed record TicketContactRequest(int HouseId, string Section, string Apartment, string Phone);

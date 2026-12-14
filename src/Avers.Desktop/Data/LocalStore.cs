@@ -392,10 +392,18 @@ public sealed class LocalStore(IDbContextFactory<AversDbContext> db, DateOnly to
         return Task.FromResult(ticket.Number);
     }
 
-    public Task<WorkTicket> SaveTicketAsync(int ticketId, string fault, string mechanic, string workDone, TicketStatus status, DateOnly? doneDate, TicketContactRequest? contact = null)
+    public Task<WorkTicket> LoadTicketAsync(int ticketId)
+    {
+        using var ctx = db.CreateDbContext();
+        return Task.FromResult(TicketQueries.One(ctx, ticketId) ?? throw new StoreException("Заявка больше недоступна."));
+    }
+
+    public Task<WorkTicket> SaveTicketAsync(int ticketId, long revision, string fault, string mechanic, string workDone, TicketStatus status, DateOnly? doneDate, TicketContactRequest? contact = null)
     {
         using var ctx = db.CreateDbContext();
         var t = ctx.Tickets.First(x => x.Id == ticketId);
+        if (t.Revision != revision)
+            throw new StoreException("Заявка уже изменена другим сотрудником.", concurrentEdit: true);
         var before = ChangeLog.TicketState(t);
         if (contact is not null && Tickets.CorrectContact(ctx, t, contact.HouseId, contact.Section, contact.Apartment, contact.Phone) is { } error)
             throw new StoreException(error);
