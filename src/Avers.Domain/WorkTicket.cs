@@ -3,6 +3,7 @@ namespace Avers.Domain;
 public sealed class WorkTicket
 {
     public int Id { get; set; }
+    public long Revision { get; set; }
     public int Number { get; set; }
     public DateOnly Date { get; set; }
     public TimeOnly Time { get; set; }

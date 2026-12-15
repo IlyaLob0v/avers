@@ -83,6 +83,9 @@ public sealed partial class TicketsViewModel(MainViewModel shell) : ObservableOb
     [ObservableProperty] private string _ticketSection = "";
     [ObservableProperty] private string _ticketApartmentNumber = "";
     [ObservableProperty] private string _ticketPhone = "";
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(HasTicketConflictNotice))]
+    private string _ticketConflictNotice = "";
+    public bool HasTicketConflictNotice => TicketConflictNotice.Length != 0;
 
     public IEnumerable<House> TicketEditHouses => shell.Houses.Where(house => house.StreetId == TicketEditStreet?.Id)
         .OrderBy(house => house.Number, NaturalOrder.Instance);
@@ -599,6 +602,7 @@ public sealed partial class TicketsViewModel(MainViewModel shell) : ObservableOb
 
     internal void BindTicket()
     {
+        TicketConflictNotice = "";
         TicketEditStreet = TicketHouse?.Street;
         TicketEditHouse = TicketHouse;
         TicketSection = SelectedTicket?.Section ?? "";
@@ -819,6 +823,48 @@ public sealed partial class TicketsViewModel(MainViewModel shell) : ObservableOb
         });
     }
 
+    private void ReconcileTicketDraft(WorkTicket current)
+    {
+        var original = _ticketEditBaseline!;
+        var draft = CaptureTicketEdit()!;
+        shell.LinkTickets([current]);
+        SetProperty(ref _selectedTicket, current, nameof(SelectedTicket));
+        OnPropertyChanged(nameof(JournalSelectedTicket));
+        BindTicket();
+        var latest = _ticketEditBaseline!;
+        var changes = new List<string>();
+
+        string Merge(string label, string initial, string mine, string saved)
+        {
+            if (initial != saved) changes.Add($"{label} — {(saved.Length == 0 ? "пусто" : saved)}");
+            return mine == initial ? saved : mine;
+        }
+
+        TicketFault = Merge("Неисправность", original.Fault, draft.Fault, latest.Fault);
+        TicketMechanic = Merge("Ответственный", original.Mechanic, draft.Mechanic, latest.Mechanic);
+        TicketWork = Merge("Работы", original.Work, draft.Work, latest.Work);
+        TicketPhone = Merge("Телефон", original.Phone, draft.Phone, latest.Phone);
+
+        if ((original.Status, original.DoneDate) != (latest.Status, latest.DoneDate))
+            changes.Add($"Состояние — {current.StatusLabel} {latest.DoneDate}".TrimEnd());
+        var state = (draft.Status, draft.DoneDate) == (original.Status, original.DoneDate) ? latest : draft;
+        TicketState = TicketStates.SingleOrDefault(s => s.Value == state.Status);
+        TicketDoneDate = state.DoneDate;
+
+        if ((original.HouseId, original.Section, original.Apartment) != (latest.HouseId, latest.Section, latest.Apartment))
+            changes.Add($"Адрес — {TicketAddress}");
+        if ((draft.HouseId, draft.Section, draft.Apartment) != (original.HouseId, original.Section, original.Apartment))
+        {
+            var house = shell.Houses.FirstOrDefault(h => h.Id == draft.HouseId);
+            TicketEditStreet = house?.Street;
+            TicketEditHouse = house;
+            TicketSection = draft.Section;
+            TicketApartmentNumber = draft.Apartment;
+        }
+        TicketConflictNotice = "Коллега изменил заявку. " + string.Join("; ", changes) +
+            (changes.Count > 0 ? ". " : "") + "Проверьте черновик перед повторным сохранением.";
+    }
+
     [RelayCommand]
     private async Task SaveTicket() => await SaveTicketCore(true);
 
@@ -828,7 +874,7 @@ public sealed partial class TicketsViewModel(MainViewModel shell) : ObservableOb
         if (!CanEditSelectedTicket) { shell.Status = TicketRightsHint; return false; }
         if (string.IsNullOrWhiteSpace(TicketFault)) { shell.Status = "Опишите неисправность перед сохранением заявки."; return false; }
         if (TicketEditHouse is null) { shell.Status = "Выберите улицу и дом заявки."; return false; }
-        var (id, number, accepted) = (SelectedTicket.Id, SelectedTicket.Number, SelectedTicket.Date);
+        var (id, number, accepted, revision) = (SelectedTicket.Id, SelectedTicket.Number, SelectedTicket.Date, SelectedTicket.Revision);
         var user = shell.User;
         var fault = TicketFault.Trim();
         var mechanic = (TicketMechanic ?? "").Trim();
@@ -847,7 +893,19 @@ public sealed partial class TicketsViewModel(MainViewModel shell) : ObservableOb
         var success = false;
         await shell.Save(async () =>
         {
-            var saved = await shell.Store.SaveTicketAsync(id, fault, mechanic, work, status, doneDate, contact);
+            WorkTicket saved;
+            try
+            {
+                saved = await shell.Store.SaveTicketAsync(id, revision, fault, mechanic, work, status, doneDate, contact);
+            }
+            catch (Exception e) when (e is StoreException { ConcurrentEdit: true } or Microsoft.EntityFrameworkCore.DbUpdateConcurrencyException)
+            {
+                var current = await shell.Store.LoadTicketAsync(id);
+                if (shell.User != user || SelectedTicket?.Id != id) return;
+                ReconcileTicketDraft(current);
+                shell.Status = TicketConflictNotice;
+                return;
+            }
             if (shell.User != user || SelectedTicket?.Id != id) return;
             SetProperty(ref _selectedTicket, saved, nameof(SelectedTicket));
             OnPropertyChanged(nameof(JournalSelectedTicket));

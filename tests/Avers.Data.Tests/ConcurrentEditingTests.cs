@@ -56,7 +56,10 @@ public class ConcurrentEditingTests
         using var database = new SqliteDatabase();
         using var db = database.CreateContext();
         Seed(db);
+        db.Tickets.Add(new WorkTicket { HouseId = db.Houses.Single().Id, Fault = "Проверка старой заявки" });
+        db.SaveChanges();
         db.ChangeTracker.Clear();
+        db.Database.ExecuteSqlRaw("ALTER TABLE \"Tickets\" DROP COLUMN \"Revision\"");
         db.Database.ExecuteSqlRaw("ALTER TABLE \"Houses\" DROP COLUMN \"Revision\"");
         db.Database.ExecuteSqlRaw("ALTER TABLE \"Organizations\" DROP COLUMN \"Revision\"");
         db.Database.ExecuteSqlRaw("ALTER TABLE \"Payments\" DROP COLUMN \"Revision\"");
@@ -68,6 +71,8 @@ public class ConcurrentEditingTests
         Assert.Equal(0, db.Subscribers.Single().CardRevision);
         Assert.Equal(0, db.Payments.Single().Revision);
         Assert.Equal(0, db.Houses.Single().Revision);
+        var ticket = db.Tickets.Single();
+        Assert.Equal(("Проверка старой заявки", 0L), (ticket.Fault, ticket.Revision));
     }
 
     [Fact]

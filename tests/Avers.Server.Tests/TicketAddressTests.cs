@@ -22,7 +22,7 @@ public class TicketAddressTests
             .Content.ReadFromJsonAsync<TicketDto>())!;
 
         var response = await client.PutAsJsonAsync($"/api/tickets/{created.Id}",
-            new { houseId = addresses.Other, section = " 3 ", apartment = " 777 ", phone = " 8-900-123-45-67 " });
+            new { revision = created.Revision, houseId = addresses.Other, section = " 3 ", apartment = " 777 ", phone = " 8-900-123-45-67 " });
         response.EnsureSuccessStatusCode();
         var saved = (await response.Content.ReadFromJsonAsync<TicketDto>())!;
         Assert.Equal(addresses.Other, saved.HouseId);
@@ -40,10 +40,10 @@ public class TicketAddressTests
         var client = await app.LoginAsync("sokolova");
         var original = (await client.GetFromJsonAsync<List<TicketDto>>("/api/tickets"))!.First(t => t.CanEdit);
         foreach (var values in new object[] {
-            new { houseId = int.MaxValue, phone = "new" },
-            new { section = new string('a', 9), phone = "new" },
-            new { apartment = new string('a', 17), phone = "new" },
-            new { phone = new string('1', 41) } })
+            new { revision = original.Revision, houseId = int.MaxValue, phone = "new" },
+            new { revision = original.Revision, section = new string('a', 9), phone = "new" },
+            new { revision = original.Revision, apartment = new string('a', 17), phone = "new" },
+            new { revision = original.Revision, phone = new string('1', 41) } })
         {
             Assert.Equal(HttpStatusCode.BadRequest, (await client.PutAsJsonAsync($"/api/tickets/{original.Id}", values)).StatusCode);
             var saved = (await client.GetFromJsonAsync<TicketDto>($"/api/tickets/{original.Id}"))!;
@@ -59,6 +59,6 @@ public class TicketAddressTests
         var client = await app.LoginAsync("sokolova");
         var foreign = (await client.GetFromJsonAsync<List<TicketDto>>("/api/tickets"))!.First(t => !t.CanEdit);
         Assert.Equal(HttpStatusCode.Forbidden,
-            (await client.PutAsJsonAsync($"/api/tickets/{foreign.Id}", new { phone = "8-900-123-45-67", apartment = "8" })).StatusCode);
+            (await client.PutAsJsonAsync($"/api/tickets/{foreign.Id}", new { revision = foreign.Revision, phone = "8-900-123-45-67", apartment = "8" })).StatusCode);
     }
 }

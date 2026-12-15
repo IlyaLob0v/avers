@@ -197,6 +197,10 @@ public static class TicketEndpoints
         if (errors.Count > 0)
             return TypedResults.ValidationProblem(errors);
 
+        if (request.Revision is null || request.Revision != ticket.Revision)
+            return TypedResults.Problem("Заявка уже изменена другим сотрудником. Перечитайте её перед сохранением.",
+                statusCode: StatusCodes.Status409Conflict, title: "Заявка изменилась", type: "urn:avers:concurrent-edit");
+
         var before = ChangeLog.TicketState(ticket);
         var contactError = Avers.Data.Tickets.CorrectContact(db, ticket, request.HouseId, request.Section, request.Apartment, request.Phone);
         if (contactError is not null) return Invalid("address", contactError);
@@ -226,7 +230,7 @@ public static class TicketEndpoints
         t.Section, t.Apartment, t.SubscriberId, t.Subscriber?.FullName ?? "", t.Subscriber?.Account ?? "", t.Phone,
         t.Kind.ToString(), Billing.KindTitle(t.Kind), t.Fault, t.WorkDone, t.Mechanic, t.Status.ToString(),
         t.AcceptedBy, t.DoneDate, t.RisersNote, CanEdit(user, t), t.AcceptedByUserId,
-        t.Subscriber?.LastName ?? "", t.Subscriber?.FirstName ?? "", t.Subscriber?.Patronymic ?? "");
+        t.Subscriber?.LastName ?? "", t.Subscriber?.FirstName ?? "", t.Subscriber?.Patronymic ?? "", t.Revision);
 
     private static bool TryParse<T>(string? value, out T? result) where T : struct, Enum
     {

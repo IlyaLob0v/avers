@@ -16,7 +16,7 @@ async function openMap(houseId) {
   show("map");
   $("map-note").textContent = "";
   try {
-    await loadHouses(session);
+    await loadMapHouses(session);
     if (session !== mapSession) return;
     if (!map) await createMap(session);
     if (session !== mapSession) return;
@@ -233,7 +233,7 @@ async function loadUpdateStatus(session) {
   }
 }
 
-async function loadHouses(session) {
+async function loadMapHouses(session) {
   const data = await api("/api/mobile/map/houses");
   if (session !== mapSession) return;
   mapHouses = data.houses;
@@ -615,7 +615,7 @@ function onMapClick(e) {
     if (r.status === 401) { logout(); return; }
     if (r.status === 403) throw new Error("Ставить дома на карту может главный инженер или администратор.");
     if (!r.ok) throw new Error("Ошибка сервера: " + r.status);
-    await loadHouses(session);
+    await loadMapHouses(session);
     if (session !== mapSession) return;
     updateHousePoints();
     $("map-note").textContent = `Дом «${h.address}» отмечен на карте.`;

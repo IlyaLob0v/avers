@@ -275,10 +275,13 @@ public sealed class ServerStore(HttpClient http) : IAversStore
     public async Task<int> AcceptTicketAsync(CreateTicketRequest request, AppUser user) =>
         (await Read<TicketDto>(() => http.PostAsJsonAsync("api/tickets", request, Json))).Number;
 
-    public async Task<WorkTicket> SaveTicketAsync(int ticketId, string fault, string mechanic, string workDone, TicketStatus status, DateOnly? doneDate, TicketContactRequest? contact = null) =>
+    public async Task<WorkTicket> LoadTicketAsync(int ticketId) =>
+        ToTicket(await Read<TicketDto>(() => http.GetAsync($"api/tickets/{ticketId}")));
+
+    public async Task<WorkTicket> SaveTicketAsync(int ticketId, long revision, string fault, string mechanic, string workDone, TicketStatus status, DateOnly? doneDate, TicketContactRequest? contact = null) =>
         ToTicket(await Read<TicketDto>(() => http.PutAsJsonAsync($"api/tickets/{ticketId}",
             new UpdateTicketRequest(fault, workDone, mechanic, Status: status.ToString(), DoneDate: doneDate,
-                HouseId: contact?.HouseId, Section: contact?.Section, Apartment: contact?.Apartment, Phone: contact?.Phone), Json)));
+                HouseId: contact?.HouseId, Section: contact?.Section, Apartment: contact?.Apartment, Phone: contact?.Phone, Revision: revision), Json)));
 
     public async Task<List<WorkTicket>> LoadTicketsAsync(TicketFilter f)
     {
@@ -356,6 +359,7 @@ public sealed class ServerStore(HttpClient http) : IAversStore
     private static WorkTicket ToTicket(TicketDto t) => new()
     {
         Id = t.Id,
+        Revision = t.Revision,
         Number = t.Number,
         Date = t.Date,
         Time = t.Time,

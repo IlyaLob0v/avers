@@ -171,6 +171,7 @@ public sealed class AversDbContext : DbContext
 
         model.Entity<WorkTicket>(e =>
         {
+            e.Property(x => x.Revision).IsConcurrencyToken();
             e.HasOne(x => x.House).WithMany(x => x.Tickets).HasForeignKey(x => x.HouseId).OnDelete(DeleteBehavior.NoAction);
             e.Property(x => x.Fault).HasMaxLength(500);
             e.Property(x => x.WorkDone).HasMaxLength(500);

@@ -64,7 +64,7 @@ public class ChangeLogTests
         var engineer = await app.LoginAsync("engineer");
         var ticket = (await head.GetFromJsonAsync<List<TicketDto>>("/api/tickets?open=true"))!.First();
 
-        await head.PutAsJsonAsync($"/api/tickets/{ticket.Id}", new UpdateTicketRequest(Mechanic: "Иванов И.И."));
+        await head.PutAsJsonAsync($"/api/tickets/{ticket.Id}", new UpdateTicketRequest(Mechanic: "Иванов И.И.", Revision: ticket.Revision));
         await engineer.PutAsJsonAsync("/api/ppr/1/2026/12", new PprMarkRequest(nameof(PprStatus.Planned)));
         await head.PutAsJsonAsync("/api/settings/payment-warning", new PaymentWarningSettings(4));
         await head.PostAsJsonAsync("/api/houses/1/intercom-tickets", new IntercomTicketRequest(2, "Не открывается дверь", "Иванов И.И."));

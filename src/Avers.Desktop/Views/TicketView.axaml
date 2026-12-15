@@ -74,6 +74,7 @@
           <TextBlock Classes="hint" Margin="0,8,0,2" Text="Что произведено; для отложенной заявки — причина" />
           <TextBox Classes="cell" MinHeight="56" MaxHeight="150" TextWrapping="Wrap" AcceptsReturn="True" VerticalContentAlignment="Top" PlaceholderText="По отчёту радиомеханика" Text="{Binding TicketWork}" IsReadOnly="{Binding !CanEditSelectedTicket}" />
           <Border Classes="warn" Margin="0,8,0,0" IsVisible="{Binding HasTicketRightsHint}"><TextBlock Text="{Binding TicketRightsHint}" TextWrapping="Wrap" /></Border>
+          <Border Classes="warn" Margin="0,8,0,0" IsVisible="{Binding HasTicketConflictNotice}"><TextBlock Text="{Binding TicketConflictNotice}" TextWrapping="Wrap" /></Border>
           <Button Classes="primary" HorizontalAlignment="Left" Margin="0,10,0,0" Content="Сохранить" Command="{Binding SaveTicketCommand}" IsEnabled="{Binding CanEditSelectedTicket}" />
         </StackPanel>
       </HeaderedContentControl>

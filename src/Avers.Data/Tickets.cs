@@ -36,6 +36,10 @@ public static class Tickets
     /// </summary>
     public static WorkTicket Accept(AversDbContext db, WorkTicket draft)
     {
+        // SQLite начинает IMMEDIATE-транзакцию; PostgreSQL блокирует остальных писателей до выдачи номера.
+        using var transaction = db.Database.BeginTransaction();
+        if (db.Database.IsNpgsql())
+            db.Database.ExecuteSqlRaw("LOCK TABLE \"Tickets\" IN SHARE ROW EXCLUSIVE MODE");
         var subscriber = draft.SubscriberId is { } id ? db.Subscribers.AsNoTracking().FirstOrDefault(s => s.Id == id) : null;
         var ticket = new WorkTicket
         {
@@ -55,22 +59,11 @@ public static class Tickets
             AcceptedByUserId = draft.AcceptedByUserId
         };
 
-        // Номер — следующий по порядку; при одновременном приёме уникальный индекс не даст двух одинаковых.
-        for (var attempt = 0; ; attempt++)
-        {
-            ticket.Number = (db.Tickets.Max(t => (int?)t.Number) ?? 0) + 1;
-            db.Tickets.Add(ticket);
-            try
-            {
-                db.SaveChanges();
-                return ticket;
-            }
-            catch (DbUpdateException) when (attempt < 3)
-            {
-                db.Entry(ticket).State = EntityState.Detached;
-                ticket.Id = 0;
-            }
-        }
+        ticket.Number = checked((db.Tickets.Max(t => (int?)t.Number) ?? 0) + 1);
+        db.Tickets.Add(ticket);
+        db.SaveChanges();
+        transaction.Commit();
+        return ticket;
     }
 
     private static string? Clean(string value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
