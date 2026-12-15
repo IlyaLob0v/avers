@@ -6,6 +6,14 @@ const path = require('node:path');
 
 const source = fs.readFileSync(path.join(__dirname, '../src/Avers.Server/wwwroot/m/map/map.js'), 'utf8');
 
+test('Открытие карты сохраняет загрузчик списка домов мобильной страницы', () => {
+  const loadDirectory = () => 'directory';
+  const context = vm.createContext({ loadHouses: loadDirectory,
+    $: () => ({ addEventListener() {} }), document: { addEventListener() {} } });
+  vm.runInContext(source, context);
+  assert.equal(context.loadHouses, loadDirectory);
+});
+
 function building(address, longitude = 73.4, latitude = 55) {
   return { type: 'Feature', properties: { address }, geometry: { type: 'Polygon', coordinates: [[
     [longitude, latitude], [longitude + .002, latitude], [longitude + .002, latitude + .002],
@@ -63,7 +71,7 @@ test('Администратор видит данные загруженног�
     ? { succeeded: false, finishedAt: '2026-12-01T04:30:00Z' }
     : { features: [building('Братская, 18')], avers: { coverage: 'Калачинск', preparedAt: '2026-11-15T00:00:00Z' } } }));
   page.context.api = async () => ({ houses: [], canViewCatalogueStatus: true });
-  await vm.runInContext('loadHouses(mapSession)', page.context);
+  await vm.runInContext('loadMapHouses(mapSession)', page.context);
   await page.load();
   assert.equal(page.context.$('map-admin').hidden, false);
   assert.match(page.context.$('map-admin-layer').textContent, /Калачинск/);
@@ -78,7 +86,7 @@ test('Установленный после ошибки слой подтвер
     ? { succeeded: false, finishedAt: '2026-12-01T04:30:00Z' }
     : { features: [building('Братская, 18')], avers: { preparedAt: '2026-12-01T04:30:00.500Z' } } }));
   page.context.api = async () => ({ houses: [], canViewCatalogueStatus: true });
-  await vm.runInContext('loadHouses(mapSession)', page.context);
+  await vm.runInContext('loadMapHouses(mapSession)', page.context);
   await page.load();
   assert.match(page.context.$('map-admin-update').textContent, /· выполнено/);
 });
@@ -87,7 +95,7 @@ test('Старый адресный слой остаётся доступен �
   const page = browser([], [], async url => url.endsWith('/status') ? { ok: false, status: 404 }
     : { ok: true, json: async () => ({ features: [building('Братская, 18')] }) });
   page.context.api = async () => ({ houses: [], canViewCatalogueStatus: true });
-  await vm.runInContext('loadHouses(mapSession)', page.context);
+  await vm.runInContext('loadMapHouses(mapSession)', page.context);
   await page.load();
   assert.match(page.context.$('map-admin-layer').textContent, /не указана/);
   assert.match(page.context.$('map-admin-update').textContent, /нет сведений/i);
