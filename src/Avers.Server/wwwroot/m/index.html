@@ -136,7 +136,9 @@ const hashHouse = () => (/^#map=(\d+)/.exec(location.hash) || [])[1];
 
 async function api(path) {
   const session = token;
-  const r = await fetch(path, { headers: { Authorization: "Bearer " + token } });
+  let r;
+  try { r = await fetch(path, { headers: { Authorization: "Bearer " + token } }); }
+  catch { throw new Error("Нет связи с сервером Аверса. Проверьте подключение и повторите загрузку."); }
   if (session !== token) throw new Error("Сеанс изменился.");
   if (r.status === 401) { logout(); throw new Error("Нужно войти заново."); }
   if (r.status === 403) throw new Error("Нет доступа к сведениям о домах.");
