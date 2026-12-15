@@ -282,6 +282,40 @@ public class TicketScreenTests
     }
 
     [AvaloniaFact]
+    public async Task ConcurrentEdit_ShowsSavedFaultAndKeepsDraftUntilConfirmed()
+    {
+        using var app = new DesktopApp("sokolova");
+        app.Go(AppModule.Ticket);
+        var screen = app.Vm.TicketsScreen;
+        var id = screen.SelectedTicket!.Id;
+        var startingRevision = screen.SelectedTicket.Revision;
+        screen.TicketFault = "Неисправность со слов жильца";
+        app.WithDb(db =>
+        {
+            var ticket = db.Tickets.Single(t => t.Id == id);
+            ticket.Fault = "Описание коллеги";
+            ticket.Mechanic = "Назначенный механик";
+            db.SaveChanges();
+        });
+
+        await screen.SaveTicketCommand.ExecuteAsync(null);
+
+        Assert.Contains("Описание коллеги", screen.TicketConflictNotice);
+        Assert.Equal("Неисправность со слов жильца", screen.TicketFault);
+        Assert.Equal("Назначенный механик", screen.TicketMechanic);
+        app.WithDb(db => Assert.Equal("Описание коллеги", db.Tickets.Single(t => t.Id == id).Fault));
+
+        screen.TicketFault = "Согласованное описание";
+        await screen.SaveTicketCommand.ExecuteAsync(null);
+        Assert.False(screen.HasTicketConflictNotice);
+        app.WithDb(db =>
+        {
+            var saved = db.Tickets.Single(t => t.Id == id);
+            Assert.Equal(("Согласованное описание", "Назначенный механик", startingRevision + 2), (saved.Fault, saved.Mechanic, saved.Revision));
+        });
+    }
+
+    [AvaloniaFact]
     public async Task SaveTicket_UpdatesJournal_WithoutReloadingSnapshot()
     {
         using var app = new DesktopApp("sokolova");
