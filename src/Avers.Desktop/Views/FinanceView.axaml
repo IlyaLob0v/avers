@@ -74,7 +74,10 @@
       <TabItem Header="Решения и журнал" IsEnabled="{Binding HasVersion}">
         <Grid RowDefinitions="Auto,Auto,*,Auto" RowSpacing="6">
           <StackPanel IsVisible="{Binding !Archive}">
+            <TextBlock Text="{Binding IssueSummary}" TextWrapping="Wrap" IsVisible="{Binding IssueSummary, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}" />
             <WrapPanel IsVisible="{Binding !HasDecision}">
+              <Button Content="Добавить расхождение" Command="{Binding DecideCommand}" CommandParameter="issue" IsVisible="{Binding Reviewing}" />
+              <Button Content="Записать результат проверки" Command="{Binding DecideCommand}" CommandParameter="resolve" IsVisible="{Binding CanResolve}" />
               <Button Content="Принять версию" Classes="primary" Command="{Binding DecideCommand}" CommandParameter="accept" IsVisible="{Binding Reviewing}" IsEnabled="{Binding CanAccept}" />
               <Button Content="Отклонить" Command="{Binding DecideCommand}" CommandParameter="reject" IsVisible="{Binding Reviewing}" />
               <Button Content="Вернуть на проверку" Command="{Binding DecideCommand}" CommandParameter="resubmit" IsVisible="{Binding CanResubmit}" />
@@ -85,6 +88,31 @@
             </WrapPanel>
             <StackPanel IsVisible="{Binding HasDecision}" Spacing="4">
               <TextBlock Text="{Binding Confirmation}" TextWrapping="Wrap" />
+              <WrapPanel IsVisible="{Binding AddingIssue}">
+                <TextBox Text="{Binding Assignee}" PlaceholderText="Ответственный" Width="250" MaxLength="120" Margin="0,0,8,2" />
+                <TextBox Text="{Binding DueDate}" PlaceholderText="Срок, дд.мм.гггг" Width="180" MaxLength="10" />
+              </WrapPanel>
+              <StackPanel IsVisible="{Binding NeedsControl}" Spacing="3">
+                <TextBlock Text="Введите итоги из отдельной сводки за месяц. Подтвердите только дни, когда оплат действительно не было." TextWrapping="Wrap" />
+                <WrapPanel>
+                  <StackPanel Width="235" Margin="0,0,8,2">
+                    <TextBlock Text="Документ сверки" />
+                    <TextBox Text="{Binding ControlDocument}" MaxLength="300" PlaceholderText="Номер и дата" />
+                  </StackPanel>
+                  <StackPanel Width="115" Margin="0,0,8,2">
+                    <TextBlock Text="Число оплат" />
+                    <TextBox Text="{Binding ControlCount}" MaxLength="10" />
+                  </StackPanel>
+                  <StackPanel Width="175" Margin="0,0,8,2">
+                    <TextBlock Text="Сумма по сводке, ₽" />
+                    <TextBox Text="{Binding ControlTotal}" MaxLength="20" />
+                  </StackPanel>
+                  <StackPanel Width="190">
+                    <TextBlock Text="Дни без оплат" />
+                    <TextBox Text="{Binding EmptyDays}" PlaceholderText="Например, 1, 5, 6" MaxLength="150" />
+                  </StackPanel>
+                </WrapPanel>
+              </StackPanel>
               <Grid ColumnDefinitions="*,Auto,Auto">
                 <TextBox Text="{Binding Reason}" PlaceholderText="Основание решения" MaxLength="500" />
                 <Button Grid.Column="1" Content="Подтвердить" Classes="primary" Command="{Binding ConfirmCommand}" />
@@ -93,7 +121,7 @@
             </StackPanel>
           </StackPanel>
           <SelectableTextBlock Grid.Row="1" Classes="hint" TextWrapping="Wrap" Text="{Binding Period.Hash, StringFormat='Контрольная сумма SHA-256 · {0}'}" />
-          <DataGrid Grid.Row="2" ItemsSource="{Binding History}" SelectedItem="{Binding SelectedEvent}" AutoGenerateColumns="False" IsReadOnly="True" RowHeight="NaN">
+          <DataGrid Grid.Row="2" IsEnabled="{Binding !HasDecision}" ItemsSource="{Binding History}" SelectedItem="{Binding SelectedEvent}" AutoGenerateColumns="False" IsReadOnly="True" RowHeight="NaN">
             <DataGrid.Columns>
               <DataGridTextColumn Header="Когда" Binding="{Binding When}" Width="165" />
               <DataGridTextColumn Header="Сотрудник" Binding="{Binding Entry.Actor}" Width="180" />
@@ -102,7 +130,7 @@
               <DataGridTemplateColumn Header="Основание" Width="*" MinWidth="165">
                 <DataGridTemplateColumn.CellTemplate>
                   <DataTemplate x:DataType="vm:FinanceHistoryRow">
-                    <TextBlock Text="{Binding Entry.Reason}" TextWrapping="Wrap" Margin="4,2" />
+                    <TextBlock Text="{Binding Details}" TextWrapping="Wrap" Margin="4,2" />
                   </DataTemplate>
                 </DataGridTemplateColumn.CellTemplate>
               </DataGridTemplateColumn>

@@ -38,7 +38,7 @@ public class OekImportTests
         var fractional = OekImport.Apply(db, new(2026, 9, [new("shared", "a", "", "", 150, 150.001m, null)]), "Тест", DateTimeOffset.UtcNow);
         Assert.Equal(0, fractional.Payments);
         Assert.Single(fractional.Mismatches);
-        var valid = OekImport.Apply(db, new(2026, 9, [new("shared", "a", "", "", 150, 150, null)]), "Тест", DateTimeOffset.UtcNow);
+        var valid = OekImport.Apply(db, new(2026, 9, [new("shared", "a", "", "", 150, 150, new DateOnly(2026, 9, 7))]), "Тест", DateTimeOffset.UtcNow);
         Assert.Equal(1, valid.Payments);
     }
 
@@ -90,6 +90,24 @@ public class OekImportTests
     }
 
     [Fact]
+    public void MissingDate_DoesNotInventPaymentOrBindAccount()
+    {
+        using var database = new SqliteDatabase();
+        using var db = database.CreateContext();
+        Seed(db);
+        var date = new DateOnly(2026, 9, 7);
+        var batch = August(new OekRow("x", "1", "", "", 150, 150, null),
+            new OekRow("y", "3", "", "", 150, 150, date));
+        var result = OekImport.Apply(db, batch, "Тест", At);
+        Assert.Equal(1, result.Payments);
+        Assert.Contains("DATE_PAY", Assert.Single(result.Mismatches).Problem);
+        Assert.Equal(0, OekImport.Apply(db, batch, "Тест", At).Payments);
+        using var check = database.CreateContext();
+        Assert.Equal("", check.Subscribers.Single(s => s.Account == "1").OekAccount);
+        Assert.Equal(date, check.Payments.Single(p => p.Source == OekImport.Source).PaidAt);
+    }
+
+    [Fact]
     public void ConcurrentBindingChange_DoesNotRedirectAPayment()
     {
         using var database = new SqliteDatabase();
@@ -100,7 +118,7 @@ public class OekImportTests
             other.Subscribers.Single(s => s.Account == "1").OekAccount = "confirmed";
             other.SaveChanges();
         }));
-        var result = OekImport.Apply(db, August(new OekRow("old", "1", "", "", 150, 150, null)), "Тест", At);
+        var result = OekImport.Apply(db, August(new OekRow("old", "1", "", "", 150, 150, new DateOnly(2026, 8, 7))), "Тест", At);
         Assert.Equal(0, result.Payments);
         Assert.Single(result.Mismatches);
         using var check = database.CreateContext();

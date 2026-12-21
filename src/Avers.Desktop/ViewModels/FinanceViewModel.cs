@@ -19,12 +19,17 @@ public sealed record FinanceGroup(string Title, FinanceRow[] Rows)
     public decimal Total => Antenna + Intercom + Extra;
 }
 
-public sealed record FinanceHistoryRow(FinanceEvent Entry)
+public sealed record FinanceHistoryRow(FinanceEvent Entry, bool IsOpen = false)
 {
+    public string Details => Entry.Issue is { } issue
+        ? $"№ {issue.Id.ToString("N")[..8]} · {issue.Assignee} · до {issue.Due:dd.MM.yyyy} · {Entry.Reason}"
+        : Entry.Reason;
     public string When => Entry.At.ToLocalTime().ToString("dd.MM.yyyy HH:mm");
     public string Version => Entry.SnapshotId.ToString("N")[..8];
     public string Action => Entry.Action switch
     {
+        "issue" => IsOpen ? "Открыто расхождение" : "Расхождение проверено",
+        "resolve" => "Результат проверки",
         "preview" => "Загрузка",
         "accept" => "Приёмка",
         "reject" => "Отклонение",
@@ -58,7 +63,14 @@ public sealed partial class FinanceViewModel(MainViewModel shell) : ObservableOb
     [ObservableProperty] private string _search = "";
     [ObservableProperty] private IReadOnlyList<FinanceRow> _details = [];
     [ObservableProperty] private string _detailsCaption = "";
+    [ObservableProperty] private string _assignee = "";
+    [ObservableProperty] private string _dueDate = "";
+    [ObservableProperty] private string _issueSummary = "";
     [ObservableProperty] private string _reason = "";
+    [ObservableProperty] private string _controlDocument = "";
+    [ObservableProperty] private string _controlCount = "";
+    [ObservableProperty] private string _controlTotal = "";
+    [ObservableProperty] private string _emptyDays = "";
     [ObservableProperty] private string _summary = "";
     [ObservableProperty] private string _warnings = "";
     [ObservableProperty] private IReadOnlyList<FinanceHistoryRow> _history = [];
@@ -122,16 +134,22 @@ public sealed partial class FinanceViewModel(MainViewModel shell) : ObservableOb
     public bool CanUpload => !Archive && Period is { Closed: false };
     public bool HasVersion => Period?.Id != null;
     public bool Reviewing => CanUpload && Period?.Status == "Review";
-    public bool CanAccept => Reviewing && _month.Length > 0 && !Period!.Rows.Any(r => r.Error != null);
+    public bool CanAccept => Reviewing && Period!.OpenIssues.Length == 0 && _month.Length > 0 && !Period!.Rows.Any(r => r.Error != null);
     public bool CanResubmit => CanUpload && Period?.Status == "Rejected";
-    public bool CanClose => CanUpload && Chief && Period?.Status == "Accepted";
+    public bool CanClose => CanUpload && Chief && Period!.OpenIssues.Length == 0 && Period?.Status == "Accepted";
     public bool CanReopen => !Archive && Chief && Period is { Closed: true };
-    public bool CanRelease => !Archive && Chief && Period is { Status: "Accepted", Released: false };
+    public bool CanRelease => !Archive && Chief && Period is { Status: "Accepted", Released: false } && Period.OpenIssues.Length == 0;
     public bool CanDownload => !Archive && Chief && Period is { Released: true };
     public bool HasDrill => Drill != null;
     public bool HasDecision => PendingAction != null;
+    public bool AddingIssue => PendingAction == "issue";
+    public bool CanResolve => CanUpload && SelectedEvent is { IsOpen: true };
+    partial void OnSelectedEventChanged(FinanceHistoryRow? value) => OnPropertyChanged(nameof(CanResolve));
+    public bool NeedsControl => Period is { Control: null } && PendingAction is "accept" or "close" or "release";
     public string Confirmation => PendingAction switch
     {
+        "issue" => "Опишите расхождение в основании решения. Укажите строку или сумму, ответственного и срок.",
+        "resolve" => $"Укажите результат проверки в основании решения. {SelectedEvent?.Details}",
         "accept" => "Принять версию? Строки останутся неизменными. При замечаниях укажите основание.",
         "reject" => "Отклонить версию? Укажите причину.",
         "resubmit" => "Вернуть на проверку? Укажите основание.",
@@ -144,6 +162,8 @@ public sealed partial class FinanceViewModel(MainViewModel shell) : ObservableOb
     partial void OnPendingActionChanged(string? value)
     {
         OnPropertyChanged(nameof(HasDecision));
+        OnPropertyChanged(nameof(NeedsControl));
+        OnPropertyChanged(nameof(AddingIssue));
         OnPropertyChanged(nameof(Confirmation));
     }
     partial void OnOrganizationChanged(string? value) => Reset();
@@ -229,6 +249,7 @@ public sealed partial class FinanceViewModel(MainViewModel shell) : ObservableOb
         Basis = data?.Agent?.Basis ?? "";
         OnPropertyChanged(nameof(AgentSummary));
         Summary = Warnings = "";
+        ControlDocument = ControlCount = ControlTotal = EmptyDays = "";
         if (data?.Id is { } id)
         {
             var status = data.Status switch { "Review" => "На проверке", "Rejected" => "Отклонена", "Accepted" => "Принята", _ => data.Status };
@@ -239,10 +260,12 @@ public sealed partial class FinanceViewModel(MainViewModel shell) : ObservableOb
                 Summary += $" · К принятой версии {diff.PreviousId.ToString("N")[..8]} добавлено {diff.Added.Count}, убрано {diff.Removed.Count}, разница {diff.Added.Sum(r => r.Total) - diff.Removed.Sum(r => r.Total):N2} ₽";
             Warnings = $"Без ЛС: {unmapped.Length:N0} на {unmapped.Sum(r => r.Total):N2} ₽ · Без периода услуги: {_month.Count(r => string.IsNullOrWhiteSpace(r.ServicePeriod)):N0}" +
                 $" · Возможные дубли: {_month.Count(r => r.PossibleDuplicate):N0} · Ошибки: {data.Rows.Count(r => r.Error != null):N0} · Вне месяца: {data.Rows.Count(r => r.Error == null && !InMonth(r)):N0}";
+            var gaps = MonthControl.MissingDays(data.Year, data.Month, _month);
+            if (data.Control != null) Warnings += $" · Сверено по документу «{data.Control.Document}»";
+            if (gaps.Length > 0) Warnings += (data.Control == null ? " · Нет данных за дни " : " · Дни без оплат ") + string.Join(", ", gaps);
         }
         else if (data != null) Message = "За этот месяц реестр ещё не загружен. Выберите книгу ОЭК с дневными листами.";
-        SelectedEvent = null;
-        History = data?.History.OrderByDescending(e => e.At).Select(e => new FinanceHistoryRow(e)).ToArray() ?? [];
+        RefreshJournal(data);
         Regroup();
         Drill = null;
         Search = "";
@@ -250,6 +273,17 @@ public sealed partial class FinanceViewModel(MainViewModel shell) : ObservableOb
         ApplyFilters();
         foreach (var name in new[] { nameof(CanUpload), nameof(HasVersion), nameof(Reviewing), nameof(CanAccept), nameof(CanResubmit),
                      nameof(CanClose), nameof(CanReopen), nameof(CanRelease), nameof(CanDownload) }) OnPropertyChanged(name);
+    }
+
+    private void RefreshJournal(FinancePeriod? data)
+    {
+        SelectedEvent = null;
+        var open = data?.OpenIssues.Select(i => i.Id).ToHashSet() ?? [];
+        IssueSummary = open.Count == 0 ? "" : $"Открытых расхождений — {open.Count}. Выберите запись в журнале и укажите результат проверки до приёмки.";
+        History = data?.History.AsEnumerable().Reverse().Select(e =>
+            new FinanceHistoryRow(e, e.Action == "issue" && e.Issue != null && open.Contains(e.Issue.Id))).ToArray() ?? [];
+        foreach (var name in new[] { nameof(CanResolve), nameof(CanAccept), nameof(CanClose), nameof(CanRelease) })
+            OnPropertyChanged(name);
     }
 
     internal void Clear()
@@ -336,6 +370,8 @@ public sealed partial class FinanceViewModel(MainViewModel shell) : ObservableOb
     {
         var allowed = action switch
         {
+            "issue" => Reviewing,
+            "resolve" => CanResolve,
             "accept" => CanAccept,
             "reject" => Reviewing,
             "resubmit" => CanResubmit,
@@ -351,17 +387,40 @@ public sealed partial class FinanceViewModel(MainViewModel shell) : ObservableOb
     private void Cancel()
     {
         PendingAction = null;
-        Reason = "";
+        Assignee = DueDate = Reason = "";
     }
 
     [RelayCommand]
     private Task Confirm() => Run(async (store, session) =>
     {
         if (PendingAction is not { } action || Period?.Id is not { } id || Archive) return;
-        if (string.IsNullOrWhiteSpace(Reason) && (action is "reject" or "resubmit" or "reopen" ||
+        if (string.IsNullOrWhiteSpace(Reason) && (action is "reject" or "resubmit" or "reopen" or "issue" or "resolve" ||
             action == "accept" && (Period.Changes != null || _month.Any(r => r.PossibleDuplicate || string.IsNullOrWhiteSpace(r.Ls) || string.IsNullOrWhiteSpace(r.ServicePeriod)))))
         {
             Message = "Укажите основание решения и поясните, как проверены замечания.";
+            return;
+        }
+        if (action is "issue" or "resolve")
+        {
+            var key = Guid.NewGuid();
+            var issue = SelectedEvent?.Entry.Issue;
+            if (action == "issue")
+            {
+                if (string.IsNullOrWhiteSpace(Assignee) || !DateOnly.TryParseExact(DueDate.Trim(), "dd.MM.yyyy",
+                    CultureInfo.InvariantCulture, DateTimeStyles.None, out var due) || due == default)
+                {
+                    Message = "Заполните ответственного и срок в формате дд.мм.гггг.";
+                    return;
+                }
+                issue = new FinanceIssue(key, Assignee.Trim(), due);
+            }
+            else if (!CanResolve) return;
+            var updated = await store.DecideFinanceAsync(id, action, new FinanceCommand(Period.Revision, key, Reason.Trim(), Issue: issue));
+            if (_session != session) return;
+            Period = updated;
+            Cancel();
+            RefreshJournal(updated);
+            Message = action == "issue" ? "Расхождение зарегистрировано." : "Результат проверки сохранён.";
             return;
         }
         AgentCheck? agent = null;
@@ -375,8 +434,29 @@ public sealed partial class FinanceViewModel(MainViewModel shell) : ObservableOb
                 return;
             }
         }
-        var result = await store.DecideFinanceAsync(id, action, new FinanceCommand(Period.Revision, Guid.NewGuid(), Reason.Trim(), agent));
-        if (_session == session) Display(result);
+        MonthControl? control = null;
+        if (NeedsControl)
+        {
+            Tab = 2;
+            if (!int.TryParse(ControlCount.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var count) ||
+                !decimal.TryParse(ControlTotal.Trim().Replace(',', '.'), NumberStyles.AllowDecimalPoint | NumberStyles.AllowLeadingSign,
+                    CultureInfo.InvariantCulture, out var total))
+            {
+                Message = "Введите число оплат и сумму из документа сверки без разделителей тысяч.";
+                return;
+            }
+            control = new(Period.Year, Period.Month, count, total, ControlDocument.Trim(), EmptyDays.Trim());
+            if (control.Validate(Period.Year, Period.Month, _month) is { } problem)
+            {
+                Message = problem;
+                return;
+            }
+        }
+        var result = await store.DecideFinanceAsync(id, action, new FinanceCommand(Period.Revision, Guid.NewGuid(), Reason.Trim(), agent, control));
+        if (_session != session) return;
+        Display(result);
+        if (action == "reject" && result.Id != id)
+            Message = "Исправление отклонено. Открыта ранее принятая версия. Отклонённая сохранена в журнале.";
     });
 
     private static IStorageProvider? Storage =>

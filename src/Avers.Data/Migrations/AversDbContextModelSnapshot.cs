@@ -42,6 +42,12 @@ namespace Avers.Data.Migrations
                     b.Property<DateTimeOffset>("At")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("ControlData")
+                        .HasColumnType("text");
+
+                    b.Property<string>("IssueData")
+                        .HasColumnType("text");
+
                     b.Property<string>("Organization")
                         .IsRequired()
                         .HasMaxLength(160)

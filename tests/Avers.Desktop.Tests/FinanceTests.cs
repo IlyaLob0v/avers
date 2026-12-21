@@ -100,6 +100,13 @@ public sealed class FinanceTests
             view.Tab = 2;
             Pump();
             Assert.True(view.CanAccept);
+            view.DecideCommand.Execute("issue");
+            view.Reason = "Проверить строку";
+            view.Assignee = "Бухгалтер";
+            view.DueDate = "31.02.2026";
+            await view.ConfirmCommand.ExecuteAsync(null);
+            Assert.Contains("срок", view.Message);
+            view.CancelCommand.Execute(null);
             view.DecideCommand.Execute("accept");
             await view.ConfirmCommand.ExecuteAsync(null);
             Assert.Contains("основание", view.Message);
@@ -114,6 +121,14 @@ public sealed class FinanceTests
             Assert.Equal(0, server.Accepted);
             view.Reported = "155,50";
             Assert.Contains("совпадают", view.AgentSummary);
+            await view.ConfirmCommand.ExecuteAsync(null);
+            Assert.Equal(0, server.Accepted);
+            Assert.True(view.NeedsControl);
+            Assert.Contains("документа сверки", view.Message);
+            view.ControlDocument = "Сводка № 12";
+            view.ControlCount = "2";
+            view.ControlTotal = "155,50";
+            view.EmptyDays = string.Join(",", MonthControl.MissingDays(view.Period!.Year, view.Period.Month, view.Period.Rows));
             await view.ConfirmCommand.ExecuteAsync(null);
             Assert.Equal(1, server.Accepted);
             Assert.False(view.CanAccept);
@@ -153,6 +168,8 @@ public sealed class FinanceTests
                 Assert.Equal(1, command!.Revision);
                 Assert.NotEqual(Guid.Empty, command.RequestId);
                 Assert.False(string.IsNullOrEmpty(command.Reason));
+                Assert.Equal(155.50m, command.Control!.Total);
+                Assert.Equal(2, command.Control.Count);
                 Accepted++;
             }
             object result = path switch

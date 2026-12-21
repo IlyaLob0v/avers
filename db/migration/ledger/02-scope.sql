@@ -14,6 +14,25 @@ create table ledger.scope (
             and debt is not null and debt >= 0 and advance is not null and advance >= 0))
 );
 
+-- Суммы в исходных единицах, без пересчёта в современные рубли.
+-- Сверяем отдельно операции и согласованные остатки на начало первого месяца.
+create view ledger.historical_review as
+select j.subscriber_id, min(j.period)::date as first_period, max(j.paid_at)::date as last_payment,
+       count(*) as operations, sum(j.amount) as original_total,
+       bool_or(j.paid_at is null) as missing_date
+  from jack_archive.payment_history j join ledger.scope s using (subscriber_id)
+ where j.period < date '1998-01-01' or j.paid_at < date '1998-01-01'
+ group by j.subscriber_id;
+
+create table ledger.historical_approval (
+    subscriber_id integer primary key references ledger.scope(subscriber_id),
+    operations bigint not null, original_total numeric not null,
+    cutover date not null check (cutover >= date '1998-01-01'),
+    debt numeric(18,2) not null, advance numeric(18,2) not null,
+    basis text not null check (btrim(basis) <> ''),
+    approved_by text not null check (btrim(approved_by) <> '')
+);
+
 -- Только дата фактического поступления определяет включение оплаты после среза.
 -- Месяц услуги сохраняется даже у оплаты старой задолженности после среза.
 create view ledger.archive_check as
@@ -44,7 +63,18 @@ select subscriber_id, period, id, issue from (
     end as issue
     from monthly m full join ledger.archive_check a using (subscriber_id, period)
     where m.cutover is null or period is null or period >= m.cutover or m.paid_at >= m.cutover or a.in_scope
-) q where issue is not null;
+) q where issue is not null
+union all
+select h.subscriber_id, h.first_period, null, case
+    when h.missing_date then 'Неизвестна дата архивного платежа'
+    when h.last_payment >= s.cutover then 'Платёж за старый период не покрыт начальным остатком'
+    else 'Сверьте историю до 1998 года и утвердите остатки в ledger.historical_approval'
+    end
+  from ledger.historical_review h join ledger.scope s using (subscriber_id)
+  left join ledger.historical_approval a using (subscriber_id)
+ where h.missing_date or h.last_payment >= s.cutover or a.subscriber_id is null
+    or (a.operations, a.original_total, a.cutover, a.debt, a.advance, a.basis)
+        is distinct from (h.operations, h.original_total, s.cutover, s.debt, s.advance, s.basis);
 
 -- Сопоставление набора нельзя менять после начала загрузки.
 create function ledger.reject_change() returns trigger language plpgsql as $$

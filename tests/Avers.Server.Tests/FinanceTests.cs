@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Avers.Contracts;
 using Avers.Data;
 using Avers.Data.Finance;
 using Avers.Domain;
@@ -14,6 +15,9 @@ public class FinanceTests
 {
     private const string Month = "/api/finance/periods/2026/9?organization=Test";
     private const string Upload = "/api/finance/batches/preview?organization=Test&year=2026&month=9&revision=";
+
+    private static MonthControl Confirm() => new(2026, 9, 1, 150m, "Сводка № 9",
+        string.Join(",", Enumerable.Range(2, 29)));
 
     private static async Task<HttpClient> Login(AversApp app, string login, UserRole role)
     {
@@ -69,7 +73,7 @@ public class FinanceTests
         var file = $"/api/finance/exports/{review.Id}";
         Assert.Equal(review.Id, (await Period(await chief.PostAsync(Upload + 1, Book()))).Id);
         Assert.Equal(HttpStatusCode.Forbidden, (await chief.GetAsync(file)).StatusCode);
-        var accept = new FinanceCommand(1, Guid.NewGuid(), "");
+        var accept = new FinanceCommand(1, Guid.NewGuid(), "", Control: Confirm());
         var results = await Task.WhenAll(accountant.PostAsJsonAsync(path + "/accept", accept),
             chief.PostAsJsonAsync(path + "/accept", accept with { RequestId = Guid.NewGuid() }));
         Assert.Single(results, x => x.IsSuccessStatusCode);
@@ -101,21 +105,77 @@ public class FinanceTests
     }
 
     [Fact]
+    public async Task ControlRequired_RejectCorrectionRestoresAcceptedVersion()
+    {
+        await using var app = new AversApp();
+        using var client = await Login(app, "engineer", UserRole.Accountant);
+        using var chief = await Login(app, "lawyer", UserRole.ChiefAccountant);
+        var a = await Period(await client.PostAsync(Upload + 0, Book()));
+        var path = $"/api/finance/snapshots/{a.Id}";
+        foreach (var control in new MonthControl?[] { null, Confirm() with { Count = 2 },
+            Confirm() with { Total = 149.99m }, Confirm() with { Month = 8 }, Confirm() with { Document = " " },
+            Confirm() with { EmptyDays = "" }, Confirm() with { EmptyDays = Confirm().EmptyDays + ",2" } })
+        {
+            var invalid = new FinanceCommand(1, Guid.NewGuid(), "Пояснение", Control: control);
+            Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync(path + "/accept", invalid)).StatusCode);
+        }
+        await Period(await client.PostAsJsonAsync(path + "/accept", new FinanceCommand(1, Guid.NewGuid(), "", Control: Confirm())));
+        var b = await Period(await client.PostAsync(Upload + 2, Book("125")));
+        var correction = $"/api/finance/snapshots/{b.Id}";
+        var reject = new FinanceCommand(3, Guid.NewGuid(), "Неверная сумма");
+        var restored = await Period(await client.PostAsJsonAsync(correction + "/reject", reject));
+        Assert.Equal(a.Id, restored.Id);
+        Assert.Equal(Confirm(), restored.Control);
+        Assert.Equal("Accepted", restored.Status);
+        Assert.Equal("Rejected", (await Period(await client.GetAsync(correction))).Status);
+        Assert.Equal(a.Id, (await Period(await client.GetAsync(Month))).Id);
+        Assert.Equal(4, (await Period(await client.PostAsync(Upload + 4, Book()))).Revision);
+        Assert.Equal(HttpStatusCode.Conflict, (await chief.PostAsJsonAsync(path + "/close", new FinanceCommand(2, Guid.NewGuid(), ""))).StatusCode);
+        Assert.True((await Period(await chief.PostAsJsonAsync(path + "/close", new FinanceCommand(4, Guid.NewGuid(), "")))).Closed);
+        Assert.True((await Period(await chief.PostAsJsonAsync(path + "/release", new FinanceCommand(5, Guid.NewGuid(), "")))).Released);
+    }
+
+    [Fact]
+    public async Task OpenIssueSurvivesReplacementAndBlocksAcceptanceUntilResolved()
+    {
+        await using var app = new AversApp();
+        using var client = await Login(app, "engineer", UserRole.Accountant);
+        var original = await Period(await client.PostAsync(Upload + 0, Book("149")));
+        var issue = new FinanceIssue(Guid.NewGuid(), "Бухгалтер", new DateOnly(2026, 10, 5));
+        var request = new FinanceCommand(1, issue.Id, "Не хватает рубля", Issue: issue);
+        var url = $"/api/finance/snapshots/{original.Id}/issue";
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync(url, request with { Reason = "" })).StatusCode);
+        await Period(await client.PostAsJsonAsync(url, request));
+        var updated = await Period(await client.PostAsync(Upload + 2, Book()));
+        Assert.Equal(issue, Assert.Single(updated.OpenIssues));
+        var path = $"/api/finance/snapshots/{updated.Id}";
+        var accept = new FinanceCommand(3, Guid.NewGuid(), "Исправлено", Control: Confirm());
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync(path + "/accept", accept)).StatusCode);
+        var resolve = new FinanceCommand(3, Guid.NewGuid(), "Получен исправленный реестр", Issue: issue);
+        Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync(path + "/resolve",
+            resolve with { Issue = issue with { Assignee = "Другой" } })).StatusCode);
+        var done = await Period(await client.PostAsJsonAsync(path + "/resolve", resolve));
+        Assert.Empty(done.OpenIssues);
+        Assert.Equal(4, (await Period(await client.PostAsJsonAsync(path + "/resolve", resolve))).Revision);
+        Assert.Equal("Accepted", (await Period(await client.PostAsJsonAsync(path + "/accept", accept with { Revision = 4 }))).Status);
+    }
+
+    [Fact]
     public async Task ErrorsBlockAcceptanceAndUnmatchedPaymentsRequireReason()
     {
         await using var app = new AversApp();
         using var client = await Login(app, "engineer", UserRole.Accountant);
         var bad = await Period(await client.PostAsync(Upload + 0, Book("x")));
         Assert.NotNull(bad.Rows.Single().Error);
-        var response = await client.PostAsJsonAsync($"/api/finance/snapshots/{bad.Id}/accept", new FinanceCommand(1, Guid.NewGuid(), "тест"));
+        var response = await client.PostAsJsonAsync($"/api/finance/snapshots/{bad.Id}/accept", new FinanceCommand(1, Guid.NewGuid(), "тест", Control: Confirm()));
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         var unmatched = await Period(await client.PostAsync(Upload + 1, Book(ls: "")));
         var url = $"/api/finance/snapshots/{unmatched.Id}/accept";
-        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync(url, new FinanceCommand(2, Guid.NewGuid(), ""))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync(url, new FinanceCommand(2, Guid.NewGuid(), "", Control: Confirm()))).StatusCode);
         var check = new AgentCheck(10, 5, 2, -1, 136, "Проверка по отчёту");
-        var wrong = new FinanceCommand(2, Guid.NewGuid(), "Без разнесения", check with { Reported = 136.01m });
+        var wrong = new FinanceCommand(2, Guid.NewGuid(), "Без разнесения", check with { Reported = 136.01m }, Confirm());
         Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync(url, wrong)).StatusCode);
-        var accepted = await Period(await client.PostAsJsonAsync(url, new FinanceCommand(2, Guid.NewGuid(), "Без разнесения", check)));
+        var accepted = await Period(await client.PostAsJsonAsync(url, new FinanceCommand(2, Guid.NewGuid(), "Без разнесения", check, Confirm())));
         Assert.Equal(check, accepted.Agent);
         Assert.Equal("Accepted", accepted.Status);
         Assert.Equal("", accepted.Rows.Single().Ls);
@@ -165,7 +225,7 @@ public class FinanceTests
                 var before = await Period(await client.GetAsync(Month));
                 Assert.Equal(view.Hash, before.Hash);
                 using var result = await client.PostAsJsonAsync($"/api/finance/snapshots/{view.Id}/accept",
-                    new FinanceCommand(view.Revision, Guid.NewGuid(), ""));
+                    new FinanceCommand(view.Revision, Guid.NewGuid(), "", Control: Confirm()));
                 return result.StatusCode;
             }));
             Assert.Single(results, x => x == HttpStatusCode.OK);
@@ -192,6 +252,59 @@ public class FinanceTests
         finally { foreach (var session in sessions) session.Dispose(); }
     }
 
+    [PostgresFact]
+    public async Task FiftyMixedSessions_PaymentsTicketsReportsAndReconciliation()
+    {
+        await using var app = new AversApp();
+        using var author = await Login(app, "engineer", UserRole.Accountant);
+        var review = await Period(await author.PostAsync(Upload + 0, Book()));
+        var before = await app.WithDbAsync(async db => new
+        {
+            Paid = await db.Payments.CountAsync(p => p.Amount != null),
+            Tickets = await db.Tickets.CountAsync(),
+            House = await db.Houses.Where(h => h.Number == "19Д" && h.Street.Name == "Волочаевская").Select(h => h.Id).SingleAsync(),
+            Targets = await db.Payments.Where(p => p.Year == 2026 && p.Amount == null && p.Tariff > 0)
+                .OrderBy(p => p.SubscriberId).ThenBy(p => p.Month).Select(p => new { p.SubscriberId, p.Month, p.Tariff }).ToListAsync()
+        });
+        var targets = before.Targets.Take(10).ToArray();
+        Assert.Equal(10, targets.Length);
+        string[] users = ["orlov", "sokolova", "orlov", "engineer", "sokolova"];
+        var sessions = await Task.WhenAll(Enumerable.Range(0, 50).Select(i => app.LoginAsync(users[i % 5])));
+        try
+        {
+            await Task.WhenAll(sessions.Select(async (client, i) =>
+            {
+                switch (i % 5)
+                {
+                    case 0:
+                        var p = targets[i / 5];
+                        var payment = new RecordPaymentRequest(2026, p.Month, p.Tariff, OperationId: Guid.NewGuid());
+                        var url = $"/api/subscribers/{p.SubscriberId}/payments";
+                        (await client.PostAsJsonAsync(url, payment)).EnsureSuccessStatusCode();
+                        (await client.PostAsJsonAsync(url, payment)).EnsureSuccessStatusCode();
+                        break;
+                    case 1:
+                        var ticket = new CreateTicketRequest(before.House, $"Нет сигнала {i}", Apartment: (i / 5 + 1).ToString(), Section: "1");
+                        (await client.PostAsJsonAsync("/api/tickets", ticket)).EnsureSuccessStatusCode();
+                        break;
+                    case 2:
+                        (await client.GetAsync("/api/reports/accounting?year=2026&month=8")).EnsureSuccessStatusCode();
+                        break;
+                    case 3:
+                        Assert.Equal(review.Hash, (await Period(await client.GetAsync(Month))).Hash);
+                        break;
+                    default:
+                        (await client.GetAsync("/api/tickets?open=true")).EnsureSuccessStatusCode();
+                        break;
+                }
+            }));
+            Assert.Equal(before.Paid + 10, await app.WithDbAsync(db => db.Payments.CountAsync(p => p.Amount != null)));
+            Assert.Equal(before.Tickets + 10, await app.WithDbAsync(db => db.Tickets.CountAsync()));
+            Assert.Equal(1, (await Period(await author.GetAsync(Month))).Revision);
+        }
+        finally { foreach (var session in sessions) session.Dispose(); }
+    }
+
     [Fact]
     public async Task LocalSeptemberBooks_RoundTrip()
     {
@@ -212,6 +325,25 @@ public class FinanceTests
             Assert.Equal(809.18m, sep.Where(x => x.ServicePeriod == "").Sum(x => x.Total));
             var check = new AgentCheck(493481m, 44674.18m, 130047.81m, 656.60m, 4868490.42m, "Сентябрь 2026. Сводка ОЭК");
             Assert.Null(check.Validate(sep.Sum(x => x.Total)));
+        }
+        var september = await Period(await client.GetAsync(Month));
+        var control = new MonthControl(2026, 9, 33442, 5275941.19m, "Контроль за сентябрь", "");
+        var command = new FinanceCommand(1, Guid.NewGuid(), "Неопознанные без разнесения",
+            new AgentCheck(493481m, 44674.18m, 130047.81m, 656.60m, 4868490.42m, "Сводка ОЭК"), control);
+        var path = $"/api/finance/snapshots/{september.Id}";
+        await Period(await client.PostAsJsonAsync(path + "/accept", command));
+        using var chief = await Login(app, "lawyer", UserRole.ChiefAccountant);
+        Assert.True((await Period(await chief.PostAsJsonAsync(path + "/close", new FinanceCommand(2, Guid.NewGuid(), "")))).Closed);
+        using var sameBook = new StreamContent(File.OpenRead(files[0]));
+        var august = await Period(await client.PostAsync(Upload.Replace("month=9", "month=8") + 0, sameBook));
+        var aug = august.Rows.Where(r => r.PaidAt is { Year: 2026, Month: 8 }).ToArray();
+        Assert.Equal(59, aug.Length);
+        Assert.Equal(9312m, aug.Sum(x => x.Total));
+        foreach (var value in new MonthControl?[] { null, control, new(2026, 8, 59, 9312, "Август", "") })
+        {
+            var result = await client.PostAsJsonAsync($"/api/finance/snapshots/{august.Id}/accept",
+                new FinanceCommand(1, Guid.NewGuid(), "Сверено", Control: value));
+            Assert.Equal(HttpStatusCode.BadRequest, result.StatusCode);
         }
     }
 }

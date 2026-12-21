@@ -114,10 +114,20 @@ public sealed class FinanceSession : IAsyncDisposable
     private Task<List<FinanceDecision>> Events(string org, int period) => db.Set<FinanceDecision>().AsNoTracking()
         .Where(d => d.Organization == org && d.Period == period).OrderBy(d => d.Sequence).ToListAsync(ct);
 
+    // Отклонение поправки не отменяет предыдущую приёмку. Сам отказ остаётся в журнале.
+    private static Guid? ActiveId(List<FinanceDecision> events)
+    {
+        var last = events.LastOrDefault(e => e.IssueData == null);
+        return last?.Action == "reject"
+            ? events.LastOrDefault(e => e.Action == "accept")?.SnapshotId ?? last.SnapshotId
+            : last?.SnapshotId;
+    }
+
     private async Task<FinancePeriod> View(string org, int period, List<FinanceDecision> events, Guid? id = null)
     {
-        id ??= events.LastOrDefault()?.SnapshotId;
-        var history = events.Select(d => new FinanceEvent(d.At, d.Actor, d.Action, d.Reason, d.SnapshotId)).ToList();
+        id ??= ActiveId(events);
+        var history = events.Select(d => new FinanceEvent(d.At, d.Actor, d.Action, d.Reason, d.SnapshotId,
+            d.IssueData == null ? null : JsonSerializer.Deserialize<FinanceIssue>(d.IssueData))).ToList();
         var decisions = history.Where(d => d.SnapshotId == id).ToList();
         var status = decisions.LastOrDefault(d => d.Action is "preview" or "resubmit" or "accept" or "reject")?.Action switch
         {
@@ -146,9 +156,11 @@ public sealed class FinanceSession : IAsyncDisposable
             changes = FinanceChanges.Compare(previous.SnapshotId, baseline.Rows.Where(Included), rows.Where(Included));
         }
         var agent = events.LastOrDefault(e => e.SnapshotId == id && e.Action == "accept")?.AgentData;
+        var control = events.LastOrDefault(e => e.SnapshotId == id && e.ControlData != null)?.ControlData;
         return new FinancePeriod(org, period / 100, period % 100, events.Count, id, status, closed,
             decisions.Any(d => d.Action == "release"), hash, rows, history,
-            agent == null ? null : JsonSerializer.Deserialize<AgentCheck>(agent), changes);
+            agent == null ? null : JsonSerializer.Deserialize<AgentCheck>(agent), changes,
+            control == null ? null : JsonSerializer.Deserialize<MonthControl>(control));
     }
 
     private static string Hash(string org, int period, byte[] data) =>
@@ -178,7 +190,7 @@ public sealed class FinanceSession : IAsyncDisposable
     }
 
     private async Task<IResult> Append(List<FinanceDecision> events, string org, int period, Guid id,
-        Guid requestId, string action, string reason, string? agentData = null)
+        Guid requestId, string action, string reason, string? agentData = null, string? controlData = null, string? issueData = null)
     {
         var entry = new FinanceDecision
         {
@@ -192,7 +204,9 @@ public sealed class FinanceSession : IAsyncDisposable
             At = clock.GetUtcNow(),
             Actor = user.Identity!.Name!,
             UserId = user.AppUserId(),
-            AgentData = agentData
+            AgentData = agentData,
+            ControlData = controlData,
+            IssueData = issueData
         };
         db.Add(entry);
         // Новая версия и решение сохраняются единой транзакцией EF.
@@ -212,7 +226,8 @@ public sealed class FinanceSession : IAsyncDisposable
             .Where(x => x.Organization == org && x.Period == period && x.Fingerprint == fingerprint)
             .Select(x => (Guid?)x.Id).SingleOrDefaultAsync(ct);
         if (existing != null)
-            return existing == events.LastOrDefault()?.SnapshotId ? Results.Ok(await View(org, period, events))
+            return existing == ActiveId(events) || existing == events.LastOrDefault(e => e.IssueData == null)?.SnapshotId
+                ? Results.Ok(await View(org, period, events, existing))
                 : Results.Problem("Такая версия уже есть в истории. Откройте её в журнале.", statusCode: 409);
         if (revision != events.Count || events.LastOrDefault(e => e.Action is "close" or "reopen")?.Action == "close")
             return FinanceEndpoints.Conflict();
@@ -238,6 +253,9 @@ public sealed class FinanceSession : IAsyncDisposable
         var reason = command.Reason?.Trim() ?? "";
         if (action != "accept" && command.Agent != null) return Results.BadRequest();
         var agentData = command.Agent == null ? null : JsonSerializer.Serialize(command.Agent);
+        var controlData = command.Control == null ? null : JsonSerializer.Serialize(command.Control);
+        var issueData = command.Issue == null ? null : JsonSerializer.Serialize(command.Issue);
+        if ((action is "issue" or "resolve") != (command.Issue != null)) return Results.BadRequest();
         if (command.RequestId == Guid.Empty || reason.Length > 1000) return Results.BadRequest();
         var events = await Locate(id);
         if (events is not { Count: > 0 }) return Results.NotFound();
@@ -247,14 +265,17 @@ public sealed class FinanceSession : IAsyncDisposable
         if (previous != null)
         {
             if (previous.SnapshotId != id || previous.UserId != user.AppUserId() || previous.Action != action ||
-                previous.Reason != reason || previous.AgentData != agentData ||
+                previous.Reason != reason || previous.AgentData != agentData || previous.ControlData != controlData || previous.IssueData != issueData ||
                 previous.Sequence != command.Revision + 1) return FinanceEndpoints.Conflict();
             return Results.Ok(await View(org, period, events.Take(previous.Sequence).ToList()));
         }
-        if (events.Count != command.Revision || events[^1].SnapshotId != id) return FinanceEndpoints.Conflict();
-        var view = await View(org, period, events);
+        var target = action == "resubmit" ? events.Last(e => e.IssueData == null).SnapshotId : ActiveId(events);
+        if (events.Count != command.Revision || target != id) return FinanceEndpoints.Conflict();
+        var view = await View(org, period, events, id);
         var allowed = action switch
         {
+            "issue" => !view.Closed && view.Status == "Review",
+            "resolve" => !view.Closed && view.OpenIssues.Contains(command.Issue!),
             "accept" or "reject" => !view.Closed && view.Status == "Review",
             "resubmit" => !view.Closed && view.Status == "Rejected",
             "release" => view.Status == "Accepted" && !view.Released,
@@ -263,15 +284,31 @@ public sealed class FinanceSession : IAsyncDisposable
             _ => false
         };
         if (!allowed) return FinanceEndpoints.Conflict();
-        if (action == "accept" && view.Rows.Any(r => r.Error != null))
-            throw new InvalidDataException("Исправьте ошибки в исходном реестре и загрузите новую версию.");
+        if (command.Issue is { } issue && (reason.Length == 0 || string.IsNullOrWhiteSpace(issue.Assignee) ||
+            issue.Assignee.Length > 120 || issue.Due == default || action == "issue" && issue.Id != command.RequestId))
+            throw new InvalidDataException("Укажите ответственного, срок и описание расхождения или результат проверки.");
+        if (action is "accept" or "close" or "release")
+        {
+            if (view.OpenIssues.Length != 0)
+                throw new InvalidDataException("Сначала зафиксируйте результат проверки открытых расхождений в журнале.");
+            if (view.Rows.Any(r => r.Error != null))
+                throw new InvalidDataException("Исправьте ошибки в исходном реестре и загрузите новую версию.");
+            if (view.Control != null && command.Control != null)
+                throw new InvalidDataException("Контроль принятой версии уже зафиксирован.");
+            // У ранее принятых версий контроль мог отсутствовать. Главбух сверяет их до закрытия или выдачи.
+            var control = view.Control ?? command.Control ??
+                throw new InvalidDataException("Сверьте число платежей, общую сумму и дни без оплат с документом за месяц.");
+            if (control.Validate(view.Year, view.Month, view.Rows) is { } problem)
+                throw new InvalidDataException(problem);
+        }
+        else if (command.Control != null) return Results.BadRequest();
         if (reason.Length == 0 && (action is "reject" or "reopen" or "resubmit" ||
             action == "accept" && (view.Changes != null || view.Rows.Any(r => Month(r) == period &&
                 (r.PossibleDuplicate || r.Ls.Length == 0 || r.ServicePeriod.Length == 0)))))
             throw new InvalidDataException("Укажите основание решения и результат проверки спорных строк.");
         if (command.Agent?.Validate(view.Rows.Where(r => Month(r) == period).Sum(r => r.Total)) is { } error)
             throw new InvalidDataException(error);
-        return await Append(events, org, period, id, command.RequestId, action, reason, agentData);
+        return await Append(events, org, period, id, command.RequestId, action, reason, agentData, controlData, issueData);
     }
 
     public async Task<IResult> Export(Guid id)
@@ -280,7 +317,8 @@ public sealed class FinanceSession : IAsyncDisposable
         if (events is not { Count: > 0 }) return Results.NotFound();
         var period = events[0].Period;
         var view = await View(events[0].Organization, period, events, id);
-        if (!view.Released || view.Status != "Accepted") return Results.Forbid();
+        if (!view.Released || view.Status != "Accepted" || view.Control == null ||
+            view.Control.Validate(view.Year, view.Month, view.Rows) != null) return Results.Forbid();
         var lines = view.Rows.Where(r => Month(r) == period).ToList();
         var bytes = JsonSerializer.SerializeToUtf8Bytes(new
         {
@@ -295,6 +333,7 @@ public sealed class FinanceSession : IAsyncDisposable
             count = lines.Count,
             total = lines.Sum(x => x.Total),
             agent = view.Agent,
+            control = view.Control,
             lines
         }, JsonSerializerOptions.Web);
         return Results.File(bytes, "application/json", $"oek-{period}-{id:N}.json");

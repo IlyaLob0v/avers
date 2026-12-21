@@ -1,6 +1,6 @@
 -- Выполнять на остановленной копии. При любой ошибке весь набор откатывается.
 begin isolation level repeatable read;
-lock table ledger.scope in share mode;
+lock table ledger.scope, ledger.historical_approval, jack_archive.payment_history, public."Payments" in share mode;
 do $$
 begin
     if not exists (select from ledger.scope) then raise exception 'Нет согласованного участка'; end if;
@@ -84,5 +84,7 @@ begin
 end $$;
 
 create trigger immutable_scope before insert or update or delete or truncate on ledger.scope
+    for each statement execute function ledger.reject_change();
+create trigger immutable_approval before insert or update or delete or truncate on ledger.historical_approval
     for each statement execute function ledger.reject_change();
 commit;

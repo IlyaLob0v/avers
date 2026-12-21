@@ -38,6 +38,10 @@ public sealed class LedgerTransferTests
             await using var source = new AversDbContext(new DbContextOptionsBuilder<AversDbContext>().UseNpgsql(connection).Options);
             await source.Database.MigrateAsync();
             await Script("transfer/test/legacy-sample.sql");
+            await Sql("""
+                insert into legacy.abn_pay (payid,paytypeid,physicalpersonid,payfordate,paydate,summpay,username,conntypeid)
+                values (999,1,1001,'1993-03-01','1993-03-11',27000,'test',1);
+                """);
             await Script("transfer/transfer.sql");
             await Script("ledger/01-schema.sql");
             await Script("ledger/02-scope.sql");
@@ -51,12 +55,22 @@ public sealed class LedgerTransferTests
             var error = await Assert.ThrowsAsync<PostgresException>(() => Script("ledger/03-shadow.sql"));
             Assert.Contains("ledger.exceptions", error.MessageText);
             await Sql("""update public."Payments" set "Amount"=150 where "SubscriberId"=1001 and "Month"=1""");
+            Assert.Equal(2L, await source.Database.SqlQueryRaw<long>("""select operations as "Value" from ledger.historical_review where subscriber_id=1001""").SingleAsync());
+            Assert.Equal(42000m, await source.Database.SqlQueryRaw<decimal>("""select original_total as "Value" from ledger.historical_review where subscriber_id=1001""").SingleAsync());
+            await Assert.ThrowsAsync<PostgresException>(() => Script("ledger/03-shadow.sql"));
+            await Sql("""
+                update ledger.scope set cutover='1998-01-01', debt=7, advance=3, basis='Акт 1' where subscriber_id=1001;
+                insert into ledger.historical_approval values (1001,2,42000.01,'1998-01-01',7,3,'Акт 1','Бухгалтер');
+                """);
+            await Assert.ThrowsAsync<PostgresException>(() => Script("ledger/03-shadow.sql"));
+            await Sql("update ledger.historical_approval set original_total=42000");
             await Script("ledger/03-shadow.sql");
+            await Assert.ThrowsAsync<PostgresException>(() => Sql("delete from ledger.historical_approval"));
             await Assert.ThrowsAsync<PostgresException>(() => Script("ledger/03-shadow.sql"));
             await Assert.ThrowsAsync<PostgresException>(() => Sql("""delete from ledger."Events" """));
             await using var db = Ledger();
             var book = new LedgerBook(db);
-            Assert.Equal(new Balance(1500, 0, 300, 0, 0, 0), book.Read("a"));
+            Assert.Equal(new Balance(1507, 3, 300, 0, 0, 0), book.Read("a"));
             Assert.Equal(new Balance(90, 4, 0, 0, 0, 0), book.Read("b"));
             Assert.Equal(new Balance(150, 20, 20, 0, 0, 0), book.Read("c"));
             Assert.Equal(4, db.Set<LedgerEvent>().Count(e => e.AccountId == "a" && e.Kind == LedgerKind.Payment));

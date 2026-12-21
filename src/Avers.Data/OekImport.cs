@@ -36,7 +36,7 @@ public static class OekImport
             .ToDictionary(p => p.SubscriberId);
 
         var mismatches = new List<OekMismatch>();
-        var toPay = new List<(OekRow Row, Subscriber Subscriber, YearPayment Month, DateOnly PaidAt)>();
+        var toPay = new List<(OekRow Row, Subscriber Subscriber, YearPayment Month)>();
         var paid = new List<(OekRow Row, Subscriber Subscriber, YearPayment Month, DateOnly PaidAt)>();
         int matched = 0, payments = 0, already = 0;
         var total = 0m;
@@ -87,9 +87,14 @@ public static class OekImport
             }
             if (row.Paid == 0 && (s.OekAccount != "" || month.Amount != null))
                 continue;
+            if (row.Paid > 0 && (row.PaidAt == null || row.PaidAt == DateOnly.MinValue))
+            {
+                Mismatch(month.Tariff, "нет даты оплаты (DATE_PAY), платёж и привязка не записаны");
+                continue;
+            }
             if (month.Source == Source)
             {
-                if (month.Amount == row.Paid && month.PaidAt == (row.PaidAt ?? new DateOnly(request.Year, request.Month, 1)))
+                if (month.Amount == row.Paid && month.PaidAt == row.PaidAt)
                     already++;
                 else
                     Mismatch(month.Tariff, "в месяце уже есть другая оплата ОЭК, нужна сверка");
@@ -100,7 +105,7 @@ public static class OekImport
                 Mismatch(month.Tariff, $"месяц уже оплачен в Аверсе: {month.Amount:0.00} ({month.Source}), оплата ОЭК не загружена");
                 continue;
             }
-            toPay.Add((row, s, month, row.PaidAt ?? new DateOnly(request.Year, request.Month, 1)));
+            toPay.Add((row, s, month));
         }
 
         // Месяцы прочитаны в начале, а кассир мог внести оплату, пока шла загрузка. Поэтому, как в Payments.Record,
@@ -114,7 +119,7 @@ public static class OekImport
         var current = db.Subscribers.AsNoTracking().Where(s => writeIds.Contains(s.Id) || oekAccounts.Contains(s.OekAccount))
             .Select(s => new { s.Id, s.Account, s.OekAccount }).ToDictionary(s => s.Id);
         var assigned = current.Values.Where(s => s.OekAccount != "").Select(s => s.OekAccount).ToHashSet();
-        foreach (var (row, s, month, paidAt) in toPay)
+        foreach (var (row, s, month) in toPay)
         {
             if (!current.TryGetValue(s.Id, out var card) || card.Account != s.Account || card.OekAccount != s.OekAccount ||
                 (s.OekAccount == "" && assigned.Contains(row.OekAccount)))
@@ -132,6 +137,7 @@ public static class OekImport
                         "начисление изменено, привязка не сохранена"));
                 continue;
             }
+            var paidAt = row.PaidAt!.Value;
             var updated = db.Payments
                 .Where(p => p.Id == month.Id && p.Amount == null && p.Revision == month.Revision)
                 .ExecuteUpdate(u => u

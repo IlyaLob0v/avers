@@ -12,7 +12,12 @@ public sealed record FinanceRow(string Sheet, int Line, string Account, string L
 
 public sealed record FinancePeriod(string Organization, int Year, int Month, int Revision, Guid? Id,
     string Status, bool Closed, bool Released, string Hash, List<FinanceRow> Rows, List<FinanceEvent> History,
-    AgentCheck? Agent = null, FinanceChanges? Changes = null);
+    AgentCheck? Agent = null, FinanceChanges? Changes = null, MonthControl? Control = null)
+{
+    [JsonIgnore]
+    public FinanceIssue[] OpenIssues => History.Where(e => e.Issue != null).GroupBy(e => e.Issue!.Id)
+        .Select(g => g.Last()).Where(e => e.Action == "issue").Select(e => e.Issue!).ToArray();
+}
 
 public sealed record FinanceChanges(Guid PreviousId, List<FinanceRow> Added, List<FinanceRow> Removed)
 {
@@ -29,8 +34,40 @@ public sealed record FinanceChanges(Guid PreviousId, List<FinanceRow> Added, Lis
     }
 }
 
-public sealed record FinanceEvent(DateTimeOffset At, string Actor, string Action, string Reason, Guid SnapshotId);
-public sealed record FinanceCommand(int Revision, Guid RequestId, string Reason, AgentCheck? Agent = null);
+public sealed record FinanceIssue(Guid Id, string Assignee, DateOnly Due);
+public sealed record FinanceEvent(DateTimeOffset At, string Actor, string Action, string Reason, Guid SnapshotId,
+    FinanceIssue? Issue = null);
+public sealed record FinanceCommand(int Revision, Guid RequestId, string Reason, AgentCheck? Agent = null,
+    MonthControl? Control = null, FinanceIssue? Issue = null);
+
+// Контрольные значения вводятся из отдельной сводки. Отсутствие строки не означает нулевой оборот.
+public sealed record MonthControl(int Year, int Month, int Count, decimal Total, string Document, string EmptyDays)
+{
+    public static int[] MissingDays(int year, int month, IEnumerable<FinanceRow> rows) =>
+        Enumerable.Range(1, DateTime.DaysInMonth(year, month))
+            .Except(rows.Where(r => r.Error == null && r.PaidAt is { } d && d.Year == year && d.Month == month)
+                .Select(r => r.PaidAt!.Value.Day)).ToArray();
+
+    public string? Validate(int year, int month, IEnumerable<FinanceRow> rows)
+    {
+        if (Year != year || Month != month || string.IsNullOrWhiteSpace(Document) || Document.Length > 300)
+            return "Укажите документ сверки за выбранный месяц.";
+        var payments = rows.Where(r => r.Error == null && r.PaidAt is { } d && d.Year == year && d.Month == month).ToList();
+        if (Count <= 0 || Count != payments.Count || Total != payments.Sum(r => r.Total))
+            return "Число платежей или сумма не совпадают с контрольным документом.";
+        if (EmptyDays == null || EmptyDays.Length > 150) return "Проверьте дни без поступлений.";
+        var days = new HashSet<int>();
+        foreach (var value in EmptyDays.Split([',', ';', ' '], StringSplitOptions.RemoveEmptyEntries))
+            if (!int.TryParse(value, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture,
+                out var day) || !days.Add(day))
+                return "Укажите номера дней без поступлений через запятую, без повторов.";
+        var missing = MissingDays(year, month, payments);
+        if (!days.SetEquals(missing))
+            return missing.Length == 0 ? "В книге есть платежи за каждый день." :
+                $"Нет данных за дни {string.Join(", ", missing)}. Проверьте полноту реестра и подтвердите дни без оплат по документу.";
+        return null;
+    }
+}
 
 // Корректировки вводятся по документам конкретного месяца. Они не изменяют платежи.
 public sealed record AgentCheck(decimal Direct, decimal Deferred, decimal BroughtForward,
@@ -77,6 +114,8 @@ public sealed class FinanceDecision
     public required string Action { get; set; }
     public required string Reason { get; set; }
     public string? AgentData { get; set; }
+    public string? ControlData { get; set; }
+    public string? IssueData { get; set; }
     public DateTimeOffset At { get; set; }
 
     internal static void Configure(ModelBuilder model)
