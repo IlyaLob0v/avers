@@ -94,12 +94,13 @@ public sealed partial class MainViewModel
         NavigationGroups.Clear();
         if (User is not null)
         {
-            foreach (var entry in NavCatalog.All.Where(e => NavCatalog.IsAvailable(User.Role, e)))
+            foreach (var entry in NavCatalog.All.Where(e => CanEnterModule(e.Module)))
                 Navigation.Add(new NavItem(entry, OpenModuleCommand));
 
             AddGroup("Абоненты и расчёты", [AppModule.Abon, AppModule.Contract, AppModule.PrDubl]);
             AddGroup("Дома и обслуживание", [AppModule.Disp, AppModule.Anten, AppModule.Domofo, AppModule.Ppr, AppModule.Reader]);
             AddGroup("Должники и отчёты", [AppModule.Legal, AppModule.Reports]);
+            AddGroup("Бухгалтерия", [AppModule.Finance]);
             AddGroup("Справочники и управление", [AppModule.Phonebook, AppModule.Access, AppModule.ChangeLog]);
         }
         MarkCurrent();

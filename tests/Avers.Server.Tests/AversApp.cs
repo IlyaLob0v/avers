@@ -62,6 +62,10 @@ public sealed class AversApp : WebApplicationFactory<Program>
         return await action(scope.ServiceProvider.GetRequiredService<AversDbContext>());
     }
 
+    public void GrantFinance(int userId, string organization) =>
+        Services.GetRequiredService<Microsoft.Extensions.Configuration.IConfiguration>()
+            [$"Avers:Finance:Users:{userId}:0"] = organization;
+
     public override async ValueTask DisposeAsync()
     {
         await base.DisposeAsync();

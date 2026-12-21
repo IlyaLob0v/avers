@@ -167,7 +167,8 @@ insert into recon.transfer_check (title, jack, avers, status) values
     ('Действующие льготы, которые ведёт МФЦ (у абонента «не применяется»)',
         (select count(distinct r.physicalpersonid) from legacy.privroll r join legacy.social s on s.socialpositionid = r.socialpositionid
           where r.enddate is null
-            and lower(trim(s.socialpositionname)) not in ('юридическое лицо', 'коллективная оплата', 'коллективный усилитель в квартире')),
+            and translate(trim(s.socialpositionname), 'АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ',
+                          'абвгдеёжзийклмнопрстуфхцчшщъыьэюя') not in ('юридическое лицо', 'коллективная оплата', 'коллективный усилитель в квартире')),
         null, 'справка');
 
 select title as "Проверка", jack as "JACK", avers as "Аверс", status as "Итог" from recon.transfer_check order by n;

@@ -23,6 +23,8 @@
 
       <HeaderedContentControl Grid.Column="1" Classes="group" Header="{Binding EmployeeCaption}">
         <StackPanel>
+          <TextBlock Classes="hint" IsVisible="{Binding !CanManageEmployee}" TextWrapping="Wrap" Text="Учётной записью бухгалтерии управляет ответственный за финансовый доступ." />
+          <StackPanel IsVisible="{Binding CanManageEmployee}">
           <Grid ColumnDefinitions="100,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto">
             <TextBlock Classes="label" Text="Логин" VerticalAlignment="Center" />
             <TextBox Grid.Column="1" Classes="cell" Text="{Binding EditUserLogin}" />
@@ -44,9 +46,10 @@
           <TextBlock Classes="hint" Margin="100,0,0,4" Text="{Binding PasswordHint}" />
           <CheckBox Content="Может править лицевой счёт" IsChecked="{Binding EditUserCanEditAccount}" />
           <CheckBox Content="Отключён (войти не может)" IsChecked="{Binding EditUserDisabled}" />
+          </StackPanel>
           <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,8,0,0">
             <Button Content="Новый сотрудник" Command="{Binding NewEmployeeCommand}" />
-            <Button Classes="primary" Content="Сохранить" Command="{Binding SaveEmployeeCommand}" />
+            <Button Classes="primary" Content="Сохранить" Command="{Binding SaveEmployeeCommand}" IsVisible="{Binding CanManageEmployee}" />
           </StackPanel>
         </StackPanel>
       </HeaderedContentControl>
@@ -64,6 +67,7 @@
         <DataGridTextColumn Header="Схемы СКПТ" Binding="{Binding Scheme}" Width="110" />
         <DataGridTextColumn Header="Должники" Binding="{Binding Legal}" Width="100" />
         <DataGridTextColumn Header="Словари" Binding="{Binding Dict}" Width="100" />
+        <DataGridTextColumn Header="Бухгалтерия" Binding="{Binding Finance}" Width="200" />
       </DataGrid.Columns>
     </DataGrid>
   </StackPanel>

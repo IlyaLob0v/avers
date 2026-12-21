@@ -6,6 +6,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Avers.Contracts;
 using Avers.Data;
+using Avers.Data.Finance;
 using Avers.Domain;
 
 namespace Avers.Desktop.Data;
@@ -102,6 +103,34 @@ public sealed class ServerStore(HttpClient http) : IAversStore
 
     public Task<AccountingReport> LoadAccountingAsync(int year, int month) =>
         Read<AccountingReport>(() => http.GetAsync($"api/reports/accounting?year={year}&month={month}"));
+
+    public Task<string[]> FinanceOrganizationsAsync() =>
+        Read<string[]>(() => http.GetAsync("api/finance/organizations"));
+
+    public Task<FinancePeriod> FinancePeriodAsync(string organization, int year, int month) =>
+        Read<FinancePeriod>(() => http.GetAsync($"api/finance/periods/{year}/{month}?organization={Uri.EscapeDataString(organization)}"));
+
+    public Task<FinancePeriod> FinanceSnapshotAsync(Guid id) =>
+        Read<FinancePeriod>(() => http.GetAsync($"api/finance/snapshots/{id}"));
+
+    public async Task<FinancePeriod> PreviewFinanceAsync(FinancePeriod period, Stream workbook)
+    {
+        using var content = new StreamContent(workbook);
+        content.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+        var path = $"api/finance/batches/preview?organization={Uri.EscapeDataString(period.Organization)}" +
+                   $"&year={period.Year}&month={period.Month}&revision={period.Revision}";
+        return await Read<FinancePeriod>(() => http.PostAsync(path, content));
+    }
+
+    public Task<FinancePeriod> DecideFinanceAsync(Guid id, string action, FinanceCommand command) =>
+        Read<FinancePeriod>(() => http.PostAsJsonAsync($"api/finance/snapshots/{id}/{action}", command, Json));
+
+    public async Task<byte[]> DownloadFinanceAsync(Guid id)
+    {
+        using var response = await Send(() => http.GetAsync($"api/finance/exports/{id}"));
+        await EnsureSuccess(response);
+        return await response.Content.ReadAsByteArrayAsync();
+    }
 
     public async Task<PaymentDto> RecordPaymentAsync(int subscriberId, RecordPaymentRequest request, AppUser user)
     {

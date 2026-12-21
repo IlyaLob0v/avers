@@ -59,6 +59,25 @@ if [[ "$(sql -d avers -c "SELECT to_regclass('jack_archive.payment_history') IS 
     fi
 fi
 
+# Книга и решения восстанавливаются вместе. Новые решения после копии допустимы.
+if [[ "$(sql -d avers -c "SELECT to_regclass('finance_inbox.\"Snapshots\"') IS NOT NULL")" == t ]]; then
+    valid=$(sql -d "$check_db" -c '
+        SELECT NOT EXISTS (
+            SELECT 1 FROM finance_inbox."Snapshots" s
+            WHERE upper(encode(sha256(s."Workbook"), $$hex$$)) <> s."SourceHash"
+               OR upper(encode(sha256(convert_to($$oek-v1|$$ || s."Organization" || $$|$$ || s."Period" || $$|$$ ||
+                   upper(encode(sha256(s."Data"), $$hex$$)), $$UTF8$$)), $$hex$$)) <> s."Hash"
+               OR NOT EXISTS (SELECT FROM finance."Decisions" d WHERE d."SnapshotId" = s."Id" AND d."Action" = $$preview$$)
+        ) AND NOT EXISTS (
+            SELECT FROM finance."Decisions" GROUP BY "Organization", "Period"
+            HAVING min("Sequence") <> 1 OR max("Sequence") <> count(*)
+        )')
+    if [[ "$valid" != t ]]; then
+        echo "ОШИБКА: нарушена целостность финансовых реестров или журнала решений"
+        failed=1
+    fi
+fi
+
 if [ "$failed" -ne 0 ]; then
     echo "ОШИБКА: копия $latest не совпадает с рабочей базой"
     exit 1

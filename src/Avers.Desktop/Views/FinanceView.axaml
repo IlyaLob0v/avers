@@ -1,0 +1,159 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Avers.Desktop.ViewModels"
+             xmlns:conv="using:Avalonia.Data.Converters"
+             x:Class="Avers.Desktop.Views.FinanceView"
+             x:DataType="vm:FinanceViewModel">
+  <Grid RowDefinitions="Auto,Auto,*" Margin="16,0,16,12" RowSpacing="6">
+    <StackPanel Spacing="6" IsEnabled="{Binding !Busy}">
+      <WrapPanel>
+        <ComboBox Width="250" Margin="0,0,8,2" ItemsSource="{Binding Organizations}" SelectedItem="{Binding Organization}"
+                  PlaceholderText="Организация" AutomationProperties.Name="Организация" ToolTip.Tip="{Binding Organization}" />
+        <ComboBox Width="145" Margin="0,0,8,2" ItemsSource="{Binding Months}" SelectedIndex="{Binding MonthIndex}" AutomationProperties.Name="Месяц оплаты" />
+        <ComboBox Width="100" Margin="0,0,8,2" ItemsSource="{Binding Years}" SelectedItem="{Binding Year}" AutomationProperties.Name="Год оплаты" />
+        <Button Content="Открыть" Command="{Binding OpenCommand}" ToolTip.Tip="Открыть текущую версию за выбранный месяц" />
+        <Button Classes="primary" Content="Загрузить XLSX" Command="{Binding UploadCommand}" IsEnabled="{Binding CanUpload}" />
+        <Button Content="Вернуться из архива" Command="{Binding OpenCommand}" IsVisible="{Binding Archive}" />
+      </WrapPanel>
+      <TextBlock Classes="hint" TextWrapping="Wrap" Text="Каждая книга заменяет всю сводку месяца. Предыдущие версии сохраняются. Сверка не меняет лицевые счета и не создаёт проводок в 1С." />
+      <TextBlock Classes="h1" TextWrapping="Wrap" Text="{Binding Summary}" ToolTip.Tip="{Binding Period.Hash}" IsVisible="{Binding HasVersion}" />
+      <TextBlock TextWrapping="Wrap" Text="{Binding Warnings}" IsVisible="{Binding HasVersion}" />
+    </StackPanel>
+    <StackPanel Grid.Row="1">
+      <ProgressBar Height="3" IsIndeterminate="True" IsVisible="{Binding Busy}" AutomationProperties.Name="Загрузка реестра" />
+      <TextBlock Text="{Binding Message}" TextWrapping="Wrap" FontWeight="SemiBold" />
+    </StackPanel>
+    <TabControl Grid.Row="2" SelectedIndex="{Binding Tab}" IsVisible="{Binding HasPeriod}" IsEnabled="{Binding !Busy}">
+      <TabItem Header="Сводка">
+        <Grid RowDefinitions="Auto,*" RowSpacing="6">
+          <WrapPanel>
+            <ComboBox Width="200" ItemsSource="{Binding Groupings}" SelectedIndex="{Binding Grouping}" AutomationProperties.Name="Группировка" />
+            <Button Content="Показать строки" Command="{Binding ShowRowsCommand}" IsEnabled="{Binding SelectedGroup, Converter={x:Static conv:ObjectConverters.IsNotNull}}" />
+            <TextBlock Classes="hint" VerticalAlignment="Center" Text="Выберите день или канал, чтобы открыть исходные строки." />
+          </WrapPanel>
+          <DataGrid Grid.Row="1" ItemsSource="{Binding Groups}" SelectedItem="{Binding SelectedGroup}" AutoGenerateColumns="False" IsReadOnly="True">
+            <DataGrid.Columns>
+              <DataGridTextColumn Header="Дата / канал" Binding="{Binding Title}" Width="*" MinWidth="180" />
+              <DataGridTextColumn Header="Строк" Binding="{Binding Count}" Width="90" />
+              <DataGridTextColumn Header="Антенна, ₽" Binding="{Binding Antenna, StringFormat='{}{0:N2}'}" Width="140" />
+              <DataGridTextColumn Header="Домофон, ₽" Binding="{Binding Intercom, StringFormat='{}{0:N2}'}" Width="140" />
+              <DataGridTextColumn Header="SUM_P_DMF, ₽" Binding="{Binding Extra, StringFormat='{}{0:N2}'}" Width="140" />
+              <DataGridTextColumn Header="Всего, ₽" Binding="{Binding Total, StringFormat='{}{0:N2}'}" Width="155" />
+            </DataGrid.Columns>
+          </DataGrid>
+        </Grid>
+      </TabItem>
+      <TabItem Header="Строки и расхождения" IsEnabled="{Binding HasVersion}">
+        <Grid RowDefinitions="Auto,Auto,*" RowSpacing="6">
+          <WrapPanel>
+            <ComboBox Width="250" Margin="0,0,8,0" ItemsSource="{Binding Filters}" SelectedIndex="{Binding Filter}" AutomationProperties.Name="Отбор строк" />
+            <TextBox Width="275" Text="{Binding Search}" PlaceholderText="ЛС, счёт ОЭК или квитанция" />
+            <Button Content="Сбросить день / канал" Command="{Binding ClearGroupCommand}" IsVisible="{Binding HasDrill}" />
+          </WrapPanel>
+          <TextBlock Grid.Row="1" Text="{Binding DetailsCaption}" TextWrapping="Wrap" />
+          <DataGrid Grid.Row="2" ItemsSource="{Binding Details}" AutoGenerateColumns="False" IsReadOnly="True" FrozenColumnCount="2">
+            <DataGrid.Columns>
+              <DataGridTextColumn Header="Лист" Binding="{Binding Sheet}" Width="80" />
+              <DataGridTextColumn Header="Строка" Binding="{Binding Line}" Width="80" />
+              <DataGridTextColumn Header="Ошибка" Binding="{Binding Error}" Width="Auto" MaxWidth="440" />
+              <DataGridTextColumn Header="Оплата" Binding="{Binding PaidAt, StringFormat='{}{0:dd.MM.yyyy}'}" Width="115" />
+              <DataGridTextColumn Header="Счёт ОЭК" Binding="{Binding Account}" Width="135" />
+              <DataGridTextColumn Header="ЛС" Binding="{Binding Ls}" Width="115" />
+              <DataGridTextColumn Header="Период" Binding="{Binding ServicePeriod}" Width="90" />
+              <DataGridTextColumn Header="Всего, ₽" Binding="{Binding Total, StringFormat='{}{0:N2}'}" Width="120" />
+              <DataGridTextColumn Header="Канал" Binding="{Binding Channel}" Width="180" />
+              <DataGridTextColumn Header="Антенна, ₽" Binding="{Binding Antenna, StringFormat='{}{0:N2}'}" Width="125" />
+              <DataGridTextColumn Header="Домофон, ₽" Binding="{Binding Intercom, StringFormat='{}{0:N2}'}" Width="125" />
+              <DataGridTextColumn Header="SUM_P_DMF, ₽" Binding="{Binding Extra, StringFormat='{}{0:N2}'}" Width="140" />
+              <DataGridTextColumn Header="Квитанция" Binding="{Binding Receipt}" Width="220" />
+              <DataGridCheckBoxColumn Header="Возможный дубль" Binding="{Binding PossibleDuplicate}" Width="170" />
+            </DataGrid.Columns>
+          </DataGrid>
+        </Grid>
+      </TabItem>
+      <TabItem Header="Решения и журнал" IsEnabled="{Binding HasVersion}">
+        <Grid RowDefinitions="Auto,Auto,*,Auto" RowSpacing="6">
+          <StackPanel IsVisible="{Binding !Archive}">
+            <WrapPanel IsVisible="{Binding !HasDecision}">
+              <Button Content="Принять версию" Classes="primary" Command="{Binding DecideCommand}" CommandParameter="accept" IsVisible="{Binding Reviewing}" IsEnabled="{Binding CanAccept}" />
+              <Button Content="Отклонить" Command="{Binding DecideCommand}" CommandParameter="reject" IsVisible="{Binding Reviewing}" />
+              <Button Content="Вернуть на проверку" Command="{Binding DecideCommand}" CommandParameter="resubmit" IsVisible="{Binding CanResubmit}" />
+              <Button Content="Закрыть месяц" Command="{Binding DecideCommand}" CommandParameter="close" IsVisible="{Binding CanClose}" />
+              <Button Content="Открыть повторно" Command="{Binding DecideCommand}" CommandParameter="reopen" IsVisible="{Binding CanReopen}" />
+              <Button Content="Разрешить выгрузку" Command="{Binding DecideCommand}" CommandParameter="release" IsVisible="{Binding CanRelease}" />
+              <Button Content="Сохранить сверку JSON" Command="{Binding DownloadCommand}" IsVisible="{Binding CanDownload}" />
+            </WrapPanel>
+            <StackPanel IsVisible="{Binding HasDecision}" Spacing="4">
+              <TextBlock Text="{Binding Confirmation}" TextWrapping="Wrap" />
+              <Grid ColumnDefinitions="*,Auto,Auto">
+                <TextBox Text="{Binding Reason}" PlaceholderText="Основание решения" MaxLength="500" />
+                <Button Grid.Column="1" Content="Подтвердить" Classes="primary" Command="{Binding ConfirmCommand}" />
+                <Button Grid.Column="2" Content="Отмена" Command="{Binding CancelCommand}" />
+              </Grid>
+            </StackPanel>
+          </StackPanel>
+          <SelectableTextBlock Grid.Row="1" Classes="hint" TextWrapping="Wrap" Text="{Binding Period.Hash, StringFormat='Контрольная сумма SHA-256 · {0}'}" />
+          <DataGrid Grid.Row="2" ItemsSource="{Binding History}" SelectedItem="{Binding SelectedEvent}" AutoGenerateColumns="False" IsReadOnly="True" RowHeight="NaN">
+            <DataGrid.Columns>
+              <DataGridTextColumn Header="Когда" Binding="{Binding When}" Width="165" />
+              <DataGridTextColumn Header="Сотрудник" Binding="{Binding Entry.Actor}" Width="180" />
+              <DataGridTextColumn Header="Действие" Binding="{Binding Action}" Width="215" />
+              <DataGridTextColumn Header="Версия" Binding="{Binding Version}" Width="104" />
+              <DataGridTemplateColumn Header="Основание" Width="*" MinWidth="165">
+                <DataGridTemplateColumn.CellTemplate>
+                  <DataTemplate x:DataType="vm:FinanceHistoryRow">
+                    <TextBlock Text="{Binding Entry.Reason}" TextWrapping="Wrap" Margin="4,2" />
+                  </DataTemplate>
+                </DataGridTemplateColumn.CellTemplate>
+              </DataGridTemplateColumn>
+            </DataGrid.Columns>
+          </DataGrid>
+          <Button Grid.Row="3" Content="Посмотреть выбранную версию" Command="{Binding ViewSnapshotCommand}" IsEnabled="{Binding SelectedEvent, Converter={x:Static conv:ObjectConverters.IsNotNull}}" />
+        </Grid>
+      </TabItem>
+      <TabItem Header="Отчёт ОЭК" IsEnabled="{Binding HasVersion}">
+        <ScrollViewer>
+          <StackPanel Spacing="8" Margin="8" MaxWidth="790" HorizontalAlignment="Left">
+            <TextBlock TextWrapping="Wrap" Text="Сравните поступления за месяц с отчётом агента. Укажите переносы и корректировки по документам. Суммы сохранятся вместе с решением о приёмке." />
+            <CheckBox Content="Приложить сверку к версии" IsChecked="{Binding CompareAgent}" IsEnabled="{Binding Reviewing}" />
+            <Grid IsVisible="{Binding CompareAgent}" IsEnabled="{Binding Reviewing}" ColumnDefinitions="*,210" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="6" ColumnSpacing="16">
+              <TextBlock Text="Вычесть прямые оплаты, ₽" VerticalAlignment="Center" />
+              <TextBox Grid.Column="1" Text="{Binding Direct}" MaxLength="18" />
+              <TextBlock Grid.Row="1" Text="Вычесть перенос в следующий месяц, ₽" VerticalAlignment="Center" />
+              <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding Deferred}" MaxLength="18" />
+              <TextBlock Grid.Row="2" Text="Добавить из прошлого месяца, ₽" VerticalAlignment="Center" />
+              <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding BroughtForward}" MaxLength="18" />
+              <TextBlock Grid.Row="3" Text="Корректировка со знаком, ₽" VerticalAlignment="Center" />
+              <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding Adjustment}" MaxLength="18" />
+              <TextBlock Grid.Row="4" Text="Сумма по отчёту агента, ₽" VerticalAlignment="Center" />
+              <TextBox Grid.Row="4" Grid.Column="1" Text="{Binding Reported}" MaxLength="18" />
+              <TextBox Grid.Row="5" Grid.ColumnSpan="2" Text="{Binding Basis}" MaxLength="300" PlaceholderText="Номер, дата документа и обоснование переносов" />
+            </Grid>
+            <TextBlock Text="{Binding AgentSummary}" TextWrapping="Wrap" FontWeight="SemiBold" />
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
+      <TabItem Header="Банк">
+        <Grid RowDefinitions="Auto,Auto,Auto,*" RowSpacing="8">
+          <TextBlock TextWrapping="Wrap" Text="Проверка реестра переводов Сбера по контрольной строке. Файл остаётся на этом компьютере. Сверьте номер и дату поручения с выпиской. Платежи не разносятся." />
+          <WrapPanel Grid.Row="1">
+            <Button Content="Проверить TXT Сбера" Command="{Binding CheckBankCommand}" Margin="0,0,10,0" />
+            <TextBox Width="255" Text="{Binding StatementCredit}" PlaceholderText="Зачислено по выписке, ₽" MaxLength="18" IsEnabled="{Binding Bank, Converter={x:Static conv:ObjectConverters.IsNotNull}}" />
+          </WrapPanel>
+          <TextBlock Grid.Row="2" Text="{Binding BankSummary}" TextWrapping="Wrap" FontWeight="SemiBold" />
+          <DataGrid Grid.Row="3" ItemsSource="{Binding Bank.Transfers}" AutoGenerateColumns="False" IsReadOnly="True">
+            <DataGrid.Columns>
+              <DataGridTextColumn Header="Дата" Binding="{Binding Date, StringFormat='{}{0:dd.MM.yyyy}'}" Width="115" />
+              <DataGridTextColumn Header="Время" Binding="{Binding Time, StringFormat='{}{0:HH:mm:ss}'}" Width="96" />
+              <DataGridTextColumn Header="СУИП" Binding="{Binding Id}" Width="200" />
+              <DataGridTextColumn Header="Лицевой счёт" Binding="{Binding Account}" Width="155" />
+              <DataGridTextColumn Header="Платёж, ₽" Binding="{Binding Gross, StringFormat='{}{0:N2}'}" Width="130" />
+              <DataGridTextColumn Header="Комиссия, ₽" Binding="{Binding Fee, StringFormat='{}{0:N2}'}" Width="130" />
+              <DataGridTextColumn Header="К зачислению, ₽" Binding="{Binding Net, StringFormat='{}{0:N2}'}" Width="155" />
+            </DataGrid.Columns>
+          </DataGrid>
+        </Grid>
+      </TabItem>
+    </TabControl>
+  </Grid>
+</UserControl>

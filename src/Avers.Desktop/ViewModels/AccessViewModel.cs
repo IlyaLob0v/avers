@@ -13,7 +13,10 @@ public sealed partial class AccessViewModel(MainViewModel shell) : ObservableObj
 
     public IReadOnlyList<AccessRow> AccessRows { get; } = RoleCatalog.All.Select(r => AccessRow.From(r.Role, r.Title)).ToList();
 
-    public IReadOnlyList<RoleOption> RoleOptions { get; } = RoleCatalog.All.Select(r => new RoleOption(r.Role, r.Title)).ToList();
+    public IReadOnlyList<RoleOption> RoleOptions { get; } = RoleCatalog.All
+        .Where(r => !RoleCatalog.Can(r.Role, AppModule.Finance, out _)).Select(r => new RoleOption(r.Role, r.Title)).ToList();
+    public bool CanManageEmployee => SelectedEmployee is not { } employee ||
+        !RoleCatalog.Can(employee.User.Role, AppModule.Finance, out _);
 
     [ObservableProperty] private EmployeeRow? _selectedEmployee;
     [ObservableProperty] private string _editUserLogin = "";
@@ -55,6 +58,7 @@ public sealed partial class AccessViewModel(MainViewModel shell) : ObservableObj
         EditUserPassword = "";
         OnPropertyChanged(nameof(EmployeeCaption));
         OnPropertyChanged(nameof(PasswordHint));
+        OnPropertyChanged(nameof(CanManageEmployee));
     }
 
     [RelayCommand]
@@ -68,7 +72,7 @@ public sealed partial class AccessViewModel(MainViewModel shell) : ObservableObj
             shell.Status = "Сотрудников заводит администратор.";
             return;
         }
-        if (EditUserRole is null)
+        if (!CanManageEmployee || EditUserRole is null || !RoleOptions.Contains(EditUserRole))
         {
             shell.Status = "Выберите роль.";
             return;
@@ -121,7 +125,8 @@ public sealed class AccessRow
         House = Cell(role, AppModule.Anten),
         Scheme = Cell(role, AppModule.Scheme),
         Legal = Cell(role, AppModule.Legal),
-        Dict = Cell(role, AppModule.Phonebook)
+        Dict = Cell(role, AppModule.Phonebook),
+        Finance = role switch { UserRole.Accountant => "приёмка", UserRole.ChiefAccountant => "закрытие и выгрузка", _ => "нет" }
     };
 
     private static string Cell(UserRole role, AppModule m) =>
@@ -141,4 +146,5 @@ public sealed class AccessRow
     public string Scheme { get; init; } = "";
     public string Legal { get; init; } = "";
     public string Dict { get; init; } = "";
+    public string Finance { get; init; } = "";
 }

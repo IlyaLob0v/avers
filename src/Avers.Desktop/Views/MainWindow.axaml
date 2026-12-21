@@ -233,6 +233,9 @@
         <Panel IsVisible="{Binding Module, Converter={x:Static ctl:Is.Equal}, ConverterParameter={x:Static d:AppModule.Reports}}">
           <views:ReportsView DataContext="{Binding ReportsScreen}" />
         </Panel>
+        <Panel IsVisible="{Binding Module, Converter={x:Static ctl:Is.Equal}, ConverterParameter={x:Static d:AppModule.Finance}}">
+          <views:FinanceView DataContext="{Binding FinanceScreen}" />
+        </Panel>
         <Panel IsVisible="{Binding Module, Converter={x:Static ctl:Is.Equal}, ConverterParameter={x:Static d:AppModule.Phonebook}}">
           <views:PhonebookView DataContext="{Binding PhonebookScreen}" />
         </Panel>

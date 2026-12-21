@@ -40,6 +40,7 @@ public sealed partial class MainViewModel : ObservableObject
         IntercomScreen = new IntercomViewModel(this);
         SchemeScreen = new SchemeViewModel(this);
         ReportsScreen = new ReportsViewModel(this);
+        FinanceScreen = new FinanceViewModel(this);
         ReceiptsScreen = new ReceiptsViewModel(this);
         LegalScreen = new LegalViewModel(this);
         ArchiveScreen = new SubscriberArchiveViewModel(this);
@@ -61,6 +62,7 @@ public sealed partial class MainViewModel : ObservableObject
     public IntercomViewModel IntercomScreen { get; }
     public SchemeViewModel SchemeScreen { get; }
     public ReportsViewModel ReportsScreen { get; }
+    public FinanceViewModel FinanceScreen { get; }
     public ReceiptsViewModel ReceiptsScreen { get; }
     public LegalViewModel LegalScreen { get; }
     public SubscriberArchiveViewModel ArchiveScreen { get; }
@@ -124,6 +126,7 @@ public sealed partial class MainViewModel : ObservableObject
         AppModule.Legal => "Должники · юристы, суд",
         AppModule.Claim => "Досудебное уведомление",
         AppModule.Reports => "Отчёты · Excel",
+        AppModule.Finance => "Реестры ОЭК",
         AppModule.Phonebook => "Словарь",
         AppModule.Domofo => SelectedHouse is null ? "Домофон" : $"Домофон · {SelectedHouse.AddressLine}",
         AppModule.Reader => "Просмотр дома — без правки",
@@ -415,6 +418,8 @@ public sealed partial class MainViewModel : ObservableObject
             _ = AccessScreen.LoadAsync();
         if (value == AppModule.ChangeLog)
             _ = ChangeLogScreen.LoadAsync();
+        if (value == AppModule.Finance)
+            _ = FinanceScreen.OpenAsync();
         if (value == AppModule.Scheme)
             _ = SchemeScreen.ShowSchemeAsync();
         if (value == AppModule.Domofo)
@@ -547,7 +552,9 @@ public sealed partial class MainViewModel : ObservableObject
         {
             var user = await _store.SignInAsync(login, Password);
             ForgetTickets();
-            await Apply(await _store.LoadAsync(user), user);
+            var finance = RoleCatalog.Can(user.Role, AppModule.Finance, out _);
+            if (finance && !IsShared) throw new StoreException("Для работы с бухгалтерией подключитесь к серверу Аверса.");
+            await Apply(finance ? new AversSnapshot() : await _store.LoadAsync(user), user);
             await LoadTicketsAfterLoginAsync();
             User = user;
         }
@@ -564,6 +571,7 @@ public sealed partial class MainViewModel : ObservableObject
             UserRole.Dispatcher => AppModule.Desktop,
             UserRole.Lawyer => AppModule.Legal,
             UserRole.Reader => AppModule.Reader,
+            UserRole.Accountant or UserRole.ChiefAccountant => AppModule.Finance,
             UserRole.ChiefEngineer => AppModule.Anten,
             UserRole.AdsHead => AppModule.Abon,
             _ => AppModule.Desktop
@@ -581,6 +589,7 @@ public sealed partial class MainViewModel : ObservableObject
         SelectedSearchMatch = null;
         _store.SignOut();
         User = null;
+        FinanceScreen.Clear();
         ResetWorkflows();
         LegalScreen.Clear();
         IntercomScreen.ClearTickets();
@@ -598,7 +607,7 @@ public sealed partial class MainViewModel : ObservableObject
         if (!TryLeaveEdits(() => { Go(page); return Task.CompletedTask; })) return;
         if (User is null) return;
         // Право на окно — как у кнопки модуля, которому оно принадлежит (NavCatalog).
-        if (NavCatalog.Owner(page) is { } owner && !NavCatalog.IsAvailable(User.Role, owner))
+        if (NavCatalog.Owner(page) is { } owner && !CanEnterModule(page))
         {
             Status = $"Раздел «{owner.Title}» для роли «{RoleCatalog.Title(User.Role)}» закрыт.";
             return;

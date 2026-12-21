@@ -25,6 +25,7 @@ public sealed partial class MainViewModel
     public bool CanOpenSubscriberHouse => SelectedSubscriber is not null && CanEnterModule(AppModule.Anten);
 
     private bool CanEnterModule(AppModule module) => User is not null
+        && (module != AppModule.Finance || IsShared)
         && (NavCatalog.Owner(module) is not { } owner || NavCatalog.IsAvailable(User.Role, owner));
 
     [RelayCommand]
