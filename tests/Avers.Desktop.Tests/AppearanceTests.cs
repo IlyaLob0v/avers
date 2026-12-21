@@ -74,6 +74,21 @@ public class AppearanceTests
     }
 
     [AvaloniaFact]
+    public void Abon_OverpaymentIsVisibleWithoutCreatingNegativeDebt()
+    {
+        using var app = new DesktopApp("orlov");
+        app.Go(AppModule.Abon);
+        var subscriber = app.Vm.SelectedSubscriber!;
+        subscriber.Payments.Clear();
+        subscriber.Payments.Add(new YearPayment { Year = 2025, Month = 1, Tariff = 150, Amount = 160.25m });
+        subscriber.Payments.Add(new YearPayment { Year = 2027, Month = 1, Tariff = 150 });
+        Assert.Equal("Переплата", app.Vm.BalanceCaption);
+        Assert.Equal((-10.25m).ToString("N2") + " ₽", app.Vm.DebtText);
+        Assert.False(app.Vm.HasDebt);
+        Assert.Equal(0m, Billing.Debt(Billing.Due(subscriber.Payments, DemoSeeder.WorkDate)));
+    }
+
+    [AvaloniaFact]
     public async Task Abon_DebtTotal_IsRedOnlyWhenThereIsDebt()
     {
         using var app = new DesktopApp("orlov");

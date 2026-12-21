@@ -27,6 +27,15 @@ public sealed partial class AccessViewModel(MainViewModel shell) : ObservableObj
     [ObservableProperty] private bool _editUserDisabled;
     [ObservableProperty] private string _editUserPassword = "";
 
+    public bool CanGrantAccountEdit => EditUserRole is { } option &&
+        RoleCatalog.Can(option.Role, AppModule.Abon, out var level) && level == RoleCatalog.AccessLevel.View;
+
+    partial void OnEditUserRoleChanged(RoleOption? value)
+    {
+        EditUserCanEditAccount = false;
+        OnPropertyChanged(nameof(CanGrantAccountEdit));
+    }
+
     public string EmployeeCaption => SelectedEmployee is null ? "Новый сотрудник" : $"Сотрудник {SelectedEmployee.User.Login}";
 
     public string PasswordHint => SelectedEmployee is null
@@ -53,7 +62,7 @@ public sealed partial class AccessViewModel(MainViewModel shell) : ObservableObj
         EditUserName = u?.DisplayName ?? "";
         EditUserRole = RoleOptions.FirstOrDefault(r => r.Role == (u?.Role ?? UserRole.Dispatcher));
         EditUserDepartment = u?.Department ?? "";
-        EditUserCanEditAccount = u?.CanEditAccount ?? false;
+        EditUserCanEditAccount = u?.CanEditAccount == true && RoleCatalog.CanEditAccount(u.Role, true);
         EditUserDisabled = u?.IsDisabled ?? false;
         EditUserPassword = "";
         OnPropertyChanged(nameof(EmployeeCaption));
@@ -84,7 +93,7 @@ public sealed partial class AccessViewModel(MainViewModel shell) : ObservableObj
             DisplayName = EditUserName,
             Role = EditUserRole.Role,
             Department = EditUserDepartment,
-            CanEditAccount = EditUserCanEditAccount,
+            CanEditAccount = EditUserCanEditAccount && RoleCatalog.CanEditAccount(EditUserRole.Role, true),
             IsDisabled = EditUserDisabled
         };
         var passwordChanged = EditUserPassword.Length > 0;
@@ -109,7 +118,7 @@ public sealed class EmployeeRow(AppUser user) : IRowTone
     public string DisplayName => User.DisplayName;
     public string RoleTitle => RoleCatalog.Title(User.Role);
     public string Department => User.Department;
-    public string Account => User.CanEditAccount ? "да" : "";
+    public string Account => RoleCatalog.CanEditAccount(User.Role, User.CanEditAccount) ? "да" : "";
     public string State => User.IsDisabled ? "отключён" : "";
     public RowTone Tone => User.IsDisabled ? RowTone.Off : RowTone.None;
 }

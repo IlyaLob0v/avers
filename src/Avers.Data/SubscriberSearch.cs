@@ -11,6 +11,28 @@ public static class SubscriberSearch
 {
     /// <summary>Меньше цифр — слишком много совпадений.</summary>
     public const int MinPhoneDigits = 5;
+    public const int MaxResults = 50;
+
+    public sealed record Match(Subscriber Subscriber, decimal Balance);
+
+    /// <summary>Только поля списка. Локальному клиенту при выборе не нужны даже итоги платежей.</summary>
+    public static IQueryable<Match> Results(IQueryable<Subscriber> query, string account, int? dueMonth = null) =>
+        query.OrderByDescending(s => account != "" && s.Account.ToLower() == account)
+            .ThenBy(s => s.LastName).ThenBy(s => s.Id).Take(MaxResults)
+            .Select(s => new Match(new Subscriber
+            {
+                Id = s.Id,
+                Account = s.Account,
+                InnerCode = s.InnerCode,
+                LastName = s.LastName,
+                FirstName = s.FirstName,
+                Patronymic = s.Patronymic,
+                HouseId = s.HouseId,
+                Apartment = s.Apartment,
+                Section = s.Section,
+                House = new House { Number = s.House.Number, Street = new Street { Name = s.House.Street.Name } }
+            }, dueMonth == null ? 0m : s.Payments.Where(p => p.Year * 12 + p.Month <= dueMonth)
+                .Sum(p => p.Tariff - (p.Amount ?? 0))));
 
     public static string PhoneDigits(string? phone) => new((phone ?? "").Where(char.IsAsciiDigit).ToArray());
 

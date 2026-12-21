@@ -126,7 +126,7 @@
               <ComboBox Grid.Row="8" Grid.Column="1" HorizontalAlignment="Stretch" ItemsSource="{Binding Benefits}" SelectedItem="{Binding EditBenefit}" IsEnabled="{Binding CanEditCard}" />
               <TextBlock Grid.Row="9" Text="Расчёт с" />
               <TextBox Grid.Row="9" Grid.Column="1" Classes="cell" Text="{Binding SelectedSubscriber.SettlementFrom, Mode=OneWay}" IsReadOnly="True" />
-              <TextBlock Grid.Row="10" Text="Долг" />
+              <TextBlock Grid.Row="10" Text="{Binding BalanceCaption}" ToolTip.Tip="Сальдо за месяцы до текущего. Минус означает переплату." />
               <TextBox Grid.Row="10" Grid.Column="1" Classes="cell" Classes.debt="{Binding HasDebt}" IsReadOnly="True" Text="{Binding DebtText, Mode=OneWay}" />
               <TextBlock Grid.Row="11" Text="Организация, тел." />
               <TextBox Grid.Row="11" Grid.Column="1" Classes="cell" IsReadOnly="True" Text="{Binding CardOrganizationPhones, Mode=OneWay}" />

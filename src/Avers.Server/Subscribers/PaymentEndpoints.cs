@@ -48,13 +48,20 @@ public static class PaymentEndpoints
         async Task<PaymentOperation?> FindOperation() => request.OperationId is { } operationId
             ? await db.PaymentOperations.AsNoTracking().SingleOrDefaultAsync(x => x.Id == operationId, ct)
             : null;
-        Results<Ok<PaymentDto>, NotFound, ValidationProblem, ProblemHttpResult> Replay(PaymentOperation operation) =>
-            operation.UserId == userId && operation.SubscriberId == id && operation.Request == requestJson
-                ? TypedResults.Ok(JsonSerializer.Deserialize<PaymentDto>(operation.Receipt)!)
-                : Conflict("Этот идентификатор уже использован для другой операции.");
+        async Task<Results<Ok<PaymentDto>, NotFound, ValidationProblem, ProblemHttpResult>> Replay(PaymentOperation operation)
+        {
+            if (operation.UserId != userId || operation.SubscriberId != id || operation.Request != requestJson)
+                return Conflict("Этот идентификатор уже использован для другой операции.");
+            var receipt = JsonSerializer.Deserialize<PaymentDto>(operation.Receipt)!;
+            // После отмены строка месяца может содержать уже другой платёж на ту же сумму.
+            if (!await db.Payments.AsNoTracking().AnyAsync(p => p.Id == receipt.Id && p.SubscriberId == id &&
+                p.Revision == receipt.Revision && p.Amount != null && p.Amount == receipt.Amount, ct))
+                return Conflict("Прежняя оплата отменена или изменена. Повторно деньги не записаны. Обновите карточку и сверьте журнал.");
+            return TypedResults.Ok(receipt);
+        }
 
         if (await FindOperation() is { } previous)
-            return Replay(previous);
+            return await Replay(previous);
 
         var subscriber = await db.Subscribers.FirstOrDefaultAsync(s => s.Id == id, ct);
         if (subscriber is null)
@@ -77,19 +84,19 @@ public static class PaymentEndpoints
                 }) : null);
             if (target is not null)
                 return TypedResults.Ok(ToDto(target));
-            return await FindOperation() is { } concurrent ? Replay(concurrent) : Conflict(error!);
+            return await FindOperation() is { } concurrent ? await Replay(concurrent) : Conflict(error!);
         }
         catch (DbUpdateException) when (request.OperationId is not null)
         {
             // При повторе с изменённым месяцем уникальный ключ откатывает всю вторую транзакцию.
             if (await FindOperation() is { } concurrent)
-                return Replay(concurrent);
+                return await Replay(concurrent);
             throw;
         }
     }
 
     private static ProblemHttpResult Conflict(string detail) =>
-        TypedResults.Problem(detail, statusCode: StatusCodes.Status409Conflict, title: "Оплата не внесена");
+        TypedResults.Problem(detail, statusCode: StatusCodes.Status409Conflict, title: "Оплата не внесена", type: "urn:avers:concurrent-edit");
 
     public static Results<NoContent, ValidationProblem> Cancel(int id, int paymentId, long? revision, ClaimsPrincipal user, AversDbContext db, TimeProvider time)
     {

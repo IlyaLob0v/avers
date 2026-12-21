@@ -111,8 +111,7 @@ public static class Policies
     /// администратор, начальник АДС или пользователь с правом правки лицевого счёта.
     /// </summary>
     public static bool CanRecordPayment(UserRole role, bool canEditAccount) =>
-        role is not (UserRole.Accountant or UserRole.ChiefAccountant) &&
-        (canEditAccount || role is UserRole.Administrator or UserRole.AdsHead);
+        RoleCatalog.CanEditAccount(role, canEditAccount);
 
     public static bool HasAccess(UserRole role, AppModule module, AccessLevel minimum)
     {

@@ -44,10 +44,10 @@ public sealed class LocalStore(IDbContextFactory<AversDbContext> db, DateOnly to
         return Task.FromResult(AversSnapshot.Load(ctx, user.Role).Link());
     }
 
-    public Task<List<Subscriber>> LoadHouseAsync(House house, int? subscriberId = null)
+    public Task<HouseSubscribers> LoadHouseDataAsync(int houseId, int? subscriberId, bool includeSettings)
     {
         using var ctx = db.CreateDbContext();
-        return Task.FromResult(HouseSubscribers.Load(ctx, house.Id, subscriberId).Link(house));
+        return Task.FromResult(HouseSubscribers.Load(ctx, houseId, subscriberId, includeSettings));
     }
 
     public Task<List<SubscriberMatch>> FindSubscribersAsync(SearchMode mode, string query, string street, string house, string apartment, string section)
@@ -62,9 +62,7 @@ public sealed class LocalStore(IDbContextFactory<AversDbContext> db, DateOnly to
             if (exact.Any()) found = exact;
         }
         var account = mode == SearchMode.Account ? query.Trim().ToLowerInvariant() : "";
-        var matches = found.Include(s => s.House).ThenInclude(h => h.Street)
-            .OrderByDescending(s => account != "" && s.Account.ToLower() == account)
-            .ThenBy(s => s.LastName).ThenBy(s => s.Id).Take(50).AsEnumerable()
+        var matches = SubscriberSearch.Results(found, account).AsEnumerable().Select(x => x.Subscriber)
             .Select(s => new SubscriberMatch(s.Id, s.HouseId, s.Account, s.FullName, s.House.AddressLine, s.Apartment, s.Section)).ToList();
         return Task.FromResult(matches);
     }

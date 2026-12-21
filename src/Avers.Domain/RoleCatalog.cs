@@ -17,6 +17,9 @@ public static class RoleCatalog
 
     public static string Title(UserRole role) => All.First(x => x.Role == role).Title;
 
+    public static bool CanEditAccount(UserRole role, bool granted) =>
+        Can(role, AppModule.Abon, out var level) && (level == AccessLevel.Edit || granted);
+
     public static bool Can(UserRole role, AppModule module, out AccessLevel level)
     {
         level = Matrix.TryGetValue((role, module), out var found) ? found : AccessLevel.None;

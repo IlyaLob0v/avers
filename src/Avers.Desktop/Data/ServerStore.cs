@@ -71,9 +71,13 @@ public sealed class ServerStore(HttpClient http) : IAversStore
     public async Task<AversSnapshot> LoadAsync(AppUser user) =>
         (await Read<AversSnapshot>(() => http.GetAsync("api/desktop/snapshot"))).Link();
 
-    public async Task<List<Subscriber>> LoadHouseAsync(House house, int? subscriberId = null) =>
-        (await Read<HouseSubscribers>(() => http.GetAsync($"api/houses/{house.Id}/subscribers"
-            + (subscriberId is { } id ? $"?subscriberId={id}" : "")))).Link(house);
+    public Task<HouseSubscribers> LoadHouseDataAsync(int houseId, int? subscriberId, bool includeSettings)
+    {
+        var url = $"api/houses/{houseId}/subscribers";
+        if (subscriberId is { } id) url += $"?subscriberId={id}";
+        if (includeSettings) url += (subscriberId == null ? "?" : "&") + "includeSettings=true";
+        return Read<HouseSubscribers>(() => http.GetAsync(url));
+    }
 
     public async Task<List<SubscriberMatch>> FindSubscribersAsync(SearchMode mode, string query, string street, string house, string apartment, string section)
     {

@@ -9,6 +9,30 @@ namespace Avers.Server.Tests;
 
 public class SubscriberTests
 {
+    [Fact]
+    public async Task Search_OnlyLoadsListFieldsAndCalculatesBalanceOnce()
+    {
+        await using var app = new AversApp();
+        await app.WithDbAsync(async db =>
+        {
+            var query = db.Subscribers.AsNoTracking().Where(s => s.Id == 1);
+            var local = SubscriberSearch.Results(query, "");
+            var server = SubscriberSearch.Results(query, "", Billing.LastDueMonth(AversApp.Today));
+            Assert.DoesNotContain("Payments", local.ToQueryString());
+            var sql = server.ToQueryString();
+            Assert.DoesNotContain("ContractHolder", sql);
+            Assert.DoesNotContain("Phone", sql);
+            Assert.Equal(1, sql.Split("FROM \"Payments\"").Length - 1);
+            var original = await query.Include(s => s.Payments).Include(s => s.House).ThenInclude(h => h.Street).SingleAsync();
+            var result = Assert.Single(await server.ToListAsync());
+            Assert.Equal(original.FullName, result.Subscriber.FullName);
+            Assert.Equal(original.House.AddressLine, result.Subscriber.House.AddressLine);
+            var due = Billing.Due(original.Payments, AversApp.Today);
+            Assert.Equal(Billing.Charged(due) - Billing.Paid(due), result.Balance);
+            return 0;
+        });
+    }
+
     [PostgresFact]
     public async Task PhoneSearch_UsesNormalizedPhoneIndex()
     {

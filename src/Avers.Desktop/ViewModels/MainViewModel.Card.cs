@@ -112,7 +112,7 @@ public sealed partial class MainViewModel
         $"Жёлтым подсвечивается, если без оплаты {PaymentAge.MonthsText(PaymentWarningMonths)} и больше " +
         "(если оплат не было — считается от даты договора).";
 
-    public bool CanEditCard => User is { } u && (u.CanEditAccount || u.Role is UserRole.Administrator or UserRole.AdsHead);
+    public bool CanEditCard => User is { } u && RoleCatalog.CanEditAccount(u.Role, u.CanEditAccount);
     public bool CanEditSettings => User?.Role is UserRole.Administrator or UserRole.AdsHead;
 
     partial void OnCardPaymentYearChanged(int? value)

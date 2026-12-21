@@ -59,24 +59,34 @@ public sealed class ServerModeTests : IAsyncDisposable
     [InlineData(false)]
     public async Task Payment_WhenServerReplyOrRefreshFails_RecordsOnlyTheChosenMonth(bool loseReply)
     {
-        using var client = new HttpClient(new PaymentConnectionFault(_server.Server.CreateHandler(), loseReply))
+        var handler = new PaymentConnectionFault(_server.Server.CreateHandler(), loseReply);
+        using var client = new HttpClient(handler)
         {
             BaseAddress = new Uri("http://localhost/")
         };
         var vm = await SignIn("orlov", client);
         var id = vm.SelectedSubscriber!.Id;
         var before = _server.WithDb(db => db.Payments.Count(p => p.SubscriberId == id && p.Amount != null));
+        _server.WithDb(db =>
+        {
+            Settings.SetPaymentConfirmFrom(db, 975.25m, "Начальник АДС", DateTimeOffset.UtcNow);
+            return 0;
+        });
 
         await vm.RecordPaymentCommand.ExecuteAsync(null);
         if (loseReply)
         {
             Assert.Contains("повторит ту же операцию", vm.PaymentStatus);
             await vm.RecordPaymentCommand.ExecuteAsync(null);
+            Assert.Equal(975.25m, vm.PaymentConfirmFrom);
+            Assert.Equal(id, vm.SelectedSubscriber!.Id);
         }
         else
             Assert.Contains("Карточку обновить не удалось", vm.PaymentStatus);
 
         Assert.StartsWith("Внесена оплата", vm.PaymentStatus);
+        Assert.Equal(0, handler.FullReloads);
+        Assert.Equal(1, handler.HouseReloads);
         Assert.Equal(before + 1, _server.WithDb(db => db.Payments.Count(p => p.SubscriberId == id && p.Amount != null)));
         Assert.Equal(1, _server.WithDb(db => db.PaymentOperations.Count()));
     }
@@ -507,8 +517,33 @@ public sealed class ServerModeTests : IAsyncDisposable
 
     public async ValueTask DisposeAsync() => await _server.DisposeAsync();
 
+    [Fact]
+    public async Task Payment_LostReplyThenCancellation_DoesNotLeaveCashierInRetryLoop()
+    {
+        using var client = new HttpClient(new PaymentConnectionFault(_server.Server.CreateHandler(), true))
+        {
+            BaseAddress = new Uri("http://localhost/")
+        };
+        var vm = await SignIn("orlov", client);
+        var id = vm.SelectedSubscriber!.Id;
+        await vm.RecordPaymentCommand.ExecuteAsync(null);
+        Assert.Contains("повторит ту же операцию", vm.PaymentStatus);
+        _server.WithDb(db =>
+        {
+            var receipt = JsonSerializer.Deserialize<PaymentDto>(db.PaymentOperations.Single().Receipt)!;
+            Assert.Null(PaymentCancellation.Cancel(db, id, receipt.Id, "Администратор", DateTimeOffset.UtcNow, receipt.Revision));
+            return 0;
+        });
+        await vm.RecordPaymentCommand.ExecuteAsync(null);
+        Assert.Contains("отменена или изменена", vm.PaymentStatus);
+        Assert.DoesNotContain("повторит ту же операцию", vm.PaymentStatus);
+        Assert.Equal(1, _server.WithDb(db => db.PaymentOperations.Count()));
+    }
+
     private sealed class PaymentConnectionFault(HttpMessageHandler inner, bool loseReply) : DelegatingHandler(inner)
     {
+        public int FullReloads { get; private set; }
+        public int HouseReloads { get; private set; }
         private bool _recorded;
         private bool _failed;
 
@@ -518,7 +553,11 @@ public sealed class ServerModeTests : IAsyncDisposable
             var path = request.RequestUri!.AbsolutePath;
             var recording = request.Method == HttpMethod.Post && path.EndsWith("/payments", StringComparison.Ordinal);
             _recorded |= recording && response.IsSuccessStatusCode;
-            if (_recorded && !_failed && (loseReply ? recording : path == "/api/desktop/snapshot"))
+            if (_recorded && path == "/api/desktop/snapshot") FullReloads++;
+            var refreshing = _recorded && path.StartsWith("/api/houses/", StringComparison.Ordinal)
+                && path.EndsWith("/subscribers", StringComparison.Ordinal);
+            if (refreshing) HouseReloads++;
+            if (_recorded && !_failed && (loseReply ? recording : refreshing))
             {
                 _failed = true;
                 response.Dispose();

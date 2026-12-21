@@ -10,6 +10,23 @@ namespace Avers.Server.Tests;
 public class CourtCaseHistoryTests
 {
     [Fact]
+    public async Task HouseDirectoryDoesNotIncludeCourtFiles_AndDebtsRespectLegalRole()
+    {
+        await using var app = new AversApp();
+        using var dispatcher = await app.LoginAsync("sokolova");
+        using var lawyer = await app.LoginAsync("lawyer");
+        var file = await app.WithDbAsync(db => db.CourtCases.OrderBy(c => c.Id).FirstAsync());
+        var houseId = await app.WithDbAsync(db => db.Subscribers.Where(s => s.Id == file.SubscriberId).Select(s => s.HouseId).SingleAsync());
+        var directory = await dispatcher.GetStringAsync($"/api/houses/{houseId}/subscribers?subscriberId={file.SubscriberId}");
+        Assert.DoesNotContain(file.OrderNumber, directory);
+        var history = $"/api/subscribers/{file.SubscriberId}/court-cases";
+        Assert.Equal(HttpStatusCode.Forbidden, (await dispatcher.GetAsync(history)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await dispatcher.GetAsync("/api/debts?courtHistory=true")).StatusCode);
+        Assert.NotEmpty((await lawyer.GetFromJsonAsync<List<CourtCase>>(history))!);
+        Assert.Equal(HttpStatusCode.OK, (await lawyer.GetAsync("/api/debts?courtHistory=true")).StatusCode);
+    }
+
+    [Fact]
     public async Task History_ReaderCannotReadCourtCases()
     {
         await using var app = new AversApp();

@@ -44,7 +44,7 @@
             <TextBox Grid.Row="4" Grid.Column="1" Classes="cell" PasswordChar="●" Text="{Binding EditUserPassword}" />
           </Grid>
           <TextBlock Classes="hint" Margin="100,0,0,4" Text="{Binding PasswordHint}" />
-          <CheckBox Content="Может править лицевой счёт" IsChecked="{Binding EditUserCanEditAccount}" />
+          <CheckBox IsVisible="{Binding CanGrantAccountEdit}" Content="Правка счёта и приём оплат" IsChecked="{Binding EditUserCanEditAccount}" />
           <CheckBox Content="Отключён (войти не может)" IsChecked="{Binding EditUserDisabled}" />
           </StackPanel>
           <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,8,0,0">

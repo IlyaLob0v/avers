@@ -41,6 +41,8 @@ public static class UserAccounts
         if (draft.Role is UserRole.Accountant or UserRole.ChiefAccountant ||
             user.Role is UserRole.Accountant or UserRole.ChiefAccountant)
             return "Финансовые роли и их учётные записи обслуживаются отдельно на сервере.";
+        if (draft.CanEditAccount && !RoleCatalog.CanEditAccount(draft.Role, true))
+            return "Для этой роли недоступны правка лицевых счетов и приём оплат.";
         if (isNew)
             db.Users.Add(user);
 

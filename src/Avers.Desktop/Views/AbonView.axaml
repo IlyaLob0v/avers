@@ -166,7 +166,7 @@
                     <TextBlock Classes="total ok" Text="{Binding PaidText}" />
                   </StackPanel>
                   <StackPanel Grid.Column="2">
-                    <TextBlock Classes="hint" Text="Общий долг" />
+                    <TextBlock Classes="hint" Text="{Binding BalanceCaption}" ToolTip.Tip="Сальдо за месяцы до текущего. Минус означает переплату." />
                     <TextBlock Classes="total" Classes.debt="{Binding HasDebt}" Text="{Binding DebtText}" />
                   </StackPanel>
                 </Grid>

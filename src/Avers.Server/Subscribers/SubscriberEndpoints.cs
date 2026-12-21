@@ -11,7 +11,7 @@ namespace Avers.Server.Subscribers;
 
 public static class SubscriberEndpoints
 {
-    public const int MaxResults = 50;
+    public const int MaxResults = SubscriberSearch.MaxResults;
 
     public static void MapSubscribers(this IEndpointRouteBuilder app)
     {
@@ -20,9 +20,10 @@ public static class SubscriberEndpoints
         api.MapGet("/streets", Streets);
         api.MapGet("/streets/{streetId:int}/houses", Houses);
         api.MapGet("/subscribers", Search).LogsView("Поиск абонентов", AccessLogFilter.Query);
-        api.MapGet("/houses/{houseId:int}/subscribers", (int houseId, int? subscriberId, AversDbContext db) => TypedResults.Ok(HouseSubscribers.Load(db, houseId, subscriberId)))
+        api.MapGet("/houses/{houseId:int}/subscribers", (int houseId, int? subscriberId, bool? includeSettings, AversDbContext db) =>
+            TypedResults.Ok(HouseSubscribers.Load(db, houseId, subscriberId, includeSettings == true)))
             .LogsView("Абоненты дома", AccessLogFilter.House("houseId"));
-        api.MapGet("/debts", DebtPage)
+        api.MapGet("/debts", DebtPage).RequireAuthorization(Policies.LegalView)
             .LogsView("Список должников", AccessLogFilter.Everyone);
         api.MapGet("/reports/debts-by-house", (AversDbContext db, TimeProvider time) => TypedResults.Ok(Debts.LoadHouseTotals(db, time.Today())))
             .LogsView("Долги по домам", AccessLogFilter.Everyone);
@@ -104,26 +105,10 @@ public static class SubscriberEndpoints
         var today = time.Today();
         var dueMonth = Billing.LastDueMonth(today);
         var account = mode == SearchMode.Account ? (q ?? "").Trim().ToLower() : "";
-        var found = await query
-            .OrderByDescending(s => account != "" && s.Account.ToLower() == account)
-            .ThenBy(s => s.LastName).ThenBy(s => s.Id)
-            .Take(MaxResults)
-            .Select(s => new
-            {
-                Subscriber = s,
-                s.House,
-                Street = s.House.Street,
-                Charged = s.Payments.Where(p => p.Year * 12 + p.Month <= dueMonth).Sum(p => p.Tariff),
-                Paid = s.Payments.Where(p => p.Year * 12 + p.Month <= dueMonth).Sum(p => p.Amount ?? 0)
-            })
-            .ToListAsync(ct);
-
-        // Проекция не связывает дом с улицей, а адрес строится по улице.
-        foreach (var x in found)
-            x.House.Street = x.Street;
+        var found = await SubscriberSearch.Results(query, account, dueMonth).ToListAsync(ct);
         return TypedResults.Ok(found.Select(x => new SubscriberListItem(
             x.Subscriber.Id, x.Subscriber.Account, x.Subscriber.InnerCode, x.Subscriber.FullName, x.Subscriber.HouseId,
-            x.House.AddressLine, x.Subscriber.Apartment, Math.Max(0, x.Charged - x.Paid), x.Subscriber.Section)).ToList());
+            x.Subscriber.House.AddressLine, x.Subscriber.Apartment, Math.Max(0, x.Balance), x.Subscriber.Section)).ToList());
     }
 
     private static Results<Ok<AccountingReport>, ValidationProblem> Accounting(AversDbContext db, int year, int month) =>
