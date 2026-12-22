@@ -30,7 +30,7 @@ public interface IAversStore
     Task<AversSnapshot> LoadAsync(AppUser user);
 
     /// <summary>Список квартир, оплаты и квитанции выбранного абонента.</summary>
-    Task<HouseSubscribers> LoadHouseDataAsync(int houseId, int? subscriberId, bool includeSettings);
+    Task<HouseSubscribers> LoadHouseDataAsync(int houseId, int? subscriberId, bool afterPayment);
 
     async Task<List<Subscriber>> LoadHouseAsync(House house, int? subscriberId = null) =>
         (await LoadHouseDataAsync(house.Id, subscriberId, false)).Link(house);

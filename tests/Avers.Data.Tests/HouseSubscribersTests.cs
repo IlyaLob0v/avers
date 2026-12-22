@@ -23,6 +23,15 @@ public class HouseSubscribersTests
         var loaded = HouseSubscribers.Load(db, house.Id);
 
         Assert.Equal(2, loaded.Subscribers.Count);
+        var one = HouseSubscribers.Load(db, house.Id, loaded.Subscribers[0].Id, includeSettings: true, selectedOnly: true);
+        Assert.True(one.SelectedOnly);
+        Assert.Equal(loaded.Subscribers[0].Id, Assert.Single(one.Subscribers).Id);
+        Assert.NotNull(one.PaymentConfirmFrom);
+        Assert.Equal(loaded.Payments.Count, one.Payments.Count);
+        var wrongHouse = HouseSubscribers.Load(db, -1, loaded.Subscribers[0].Id, selectedOnly: true);
+        Assert.Empty(wrongHouse.Subscribers);
+        Assert.Empty(wrongHouse.Payments);
+        Assert.Empty(HouseSubscribers.Load(db, house.Id, selectedOnly: true).Subscribers);
         Assert.Equal(29, loaded.Payments.Count);
         var selected = loaded.Subscribers.Single(s => s.Account == DemoSeeder.StartAccount);
         Assert.All(loaded.Payments, p => Assert.Equal(selected.Id, p.SubscriberId));

@@ -331,6 +331,15 @@ public sealed partial class MainViewModel : ObservableObject
                     PaymentWarningMonths = months;
                 }
                 list = data.Link(house);
+                // Сервер без поддержки selectedOnly возвращает полный список как обычно.
+                if (afterPayment && data.SelectedOnly)
+                {
+                    var index = _subscribers.FindIndex(s => s.Id == subscriberId && s.HouseId == house.Id);
+                    if (index < 0 || list.Count != 1 || list[0].Id != subscriberId || list[0].HouseId != house.Id)
+                        throw new StoreException("Карточка абонента изменилась. Откройте её заново.");
+                    _subscribers[index] = list[0];
+                    list = _subscribers;
+                }
             }
             catch (StoreException e) when (!afterPayment)
             {

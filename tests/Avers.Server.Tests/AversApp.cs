@@ -19,6 +19,7 @@ namespace Avers.Server.Tests;
 public sealed class AversApp : WebApplicationFactory<Program>
 {
     public static readonly DateOnly Today = new(2026, 8, 31);
+    public bool UseConnectionPool { get; init; }
 
     private static readonly string? Postgres = Environment.GetEnvironmentVariable("AVERS_TEST_POSTGRES");
 
@@ -36,7 +37,7 @@ public sealed class AversApp : WebApplicationFactory<Program>
         }
         else
         {
-            builder.UseSetting("ConnectionStrings:Avers", $"{Postgres};Database={_databaseName};Pooling=False");
+            builder.UseSetting("ConnectionStrings:Avers", $"{Postgres};Database={_databaseName};Pooling={UseConnectionPool}");
             builder.UseSetting("Avers:Database:Provider", "Postgres");
         }
         builder.UseSetting("Avers:Database:SeedDemo", "true");

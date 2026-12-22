@@ -14,12 +14,17 @@ public sealed class HouseSubscribers
     public List<UnifiedReceipt> Receipts { get; set; } = [];
     public decimal? PaymentConfirmFrom { get; set; }
     public int? PaymentWarningMonths { get; set; }
+    public bool SelectedOnly { get; set; }
 
-    public static HouseSubscribers Load(AversDbContext db, int houseId, int? subscriberId = null, bool includeSettings = false)
+    public static HouseSubscribers Load(AversDbContext db, int houseId, int? subscriberId = null,
+        bool includeSettings = false, bool selectedOnly = false)
     {
+        var subscribers = db.Subscribers.AsNoTracking().Where(s => s.HouseId == houseId);
+        if (selectedOnly) subscribers = subscribers.Where(s => s.Id == subscriberId);
         var result = new HouseSubscribers
         {
-            Subscribers = db.Subscribers.AsNoTracking().Where(s => s.HouseId == houseId).OrderBy(s => s.Id).ToList()
+            SelectedOnly = selectedOnly,
+            Subscribers = subscribers.OrderBy(s => s.Id).ToList()
         };
         if (includeSettings)
         {

@@ -71,11 +71,11 @@ public sealed class ServerStore(HttpClient http) : IAversStore
     public async Task<AversSnapshot> LoadAsync(AppUser user) =>
         (await Read<AversSnapshot>(() => http.GetAsync("api/desktop/snapshot"))).Link();
 
-    public Task<HouseSubscribers> LoadHouseDataAsync(int houseId, int? subscriberId, bool includeSettings)
+    public Task<HouseSubscribers> LoadHouseDataAsync(int houseId, int? subscriberId, bool afterPayment)
     {
         var url = $"api/houses/{houseId}/subscribers";
         if (subscriberId is { } id) url += $"?subscriberId={id}";
-        if (includeSettings) url += (subscriberId == null ? "?" : "&") + "includeSettings=true";
+        if (afterPayment && subscriberId != null) url += "&includeSettings=true&selectedOnly=true";
         return Read<HouseSubscribers>(() => http.GetAsync(url));
     }
 

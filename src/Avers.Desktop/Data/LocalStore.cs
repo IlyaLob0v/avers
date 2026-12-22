@@ -44,10 +44,11 @@ public sealed class LocalStore(IDbContextFactory<AversDbContext> db, DateOnly to
         return Task.FromResult(AversSnapshot.Load(ctx, user.Role).Link());
     }
 
-    public Task<HouseSubscribers> LoadHouseDataAsync(int houseId, int? subscriberId, bool includeSettings)
+    public Task<HouseSubscribers> LoadHouseDataAsync(int houseId, int? subscriberId, bool afterPayment)
     {
         using var ctx = db.CreateDbContext();
-        return Task.FromResult(HouseSubscribers.Load(ctx, houseId, subscriberId, includeSettings));
+        return Task.FromResult(HouseSubscribers.Load(ctx, houseId, subscriberId,
+            includeSettings: afterPayment, selectedOnly: afterPayment && subscriberId != null));
     }
 
     public Task<List<SubscriberMatch>> FindSubscribersAsync(SearchMode mode, string query, string street, string house, string apartment, string section)

@@ -37,7 +37,7 @@ public sealed class ServerModeTests : IAsyncDisposable
         Assert.Empty(second.CardConflictNotice);
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task PaymentOfOneEmployee_IsSeenByAnother()
     {
         var cashier = await SignIn("orlov");
@@ -54,7 +54,7 @@ public sealed class ServerModeTests : IAsyncDisposable
         Assert.Contains(seen.Payments, p => p.RecordedBy == "Орлов С.А.");
     }
 
-    [Theory]
+    [AvaloniaTheory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task Payment_WhenServerReplyOrRefreshFails_RecordsOnlyTheChosenMonth(bool loseReply)
@@ -66,6 +66,9 @@ public sealed class ServerModeTests : IAsyncDisposable
         };
         var vm = await SignIn("orlov", client);
         var id = vm.SelectedSubscriber!.Id;
+        vm.ContractsScreen.OnlyActiveContracts = false;
+        var neighbors = vm.ContractsScreen.ContractRows.Select(row => row.Subscriber.Id).ToArray();
+        Assert.Contains(neighbors, other => other != id);
         var before = _server.WithDb(db => db.Payments.Count(p => p.SubscriberId == id && p.Amount != null));
         _server.WithDb(db =>
         {
@@ -80,6 +83,8 @@ public sealed class ServerModeTests : IAsyncDisposable
             await vm.RecordPaymentCommand.ExecuteAsync(null);
             Assert.Equal(975.25m, vm.PaymentConfirmFrom);
             Assert.Equal(id, vm.SelectedSubscriber!.Id);
+            Assert.Equal(neighbors, vm.ContractsScreen.ContractRows.Select(row => row.Subscriber.Id).ToArray());
+            Assert.Equal(before + 1, vm.SelectedSubscriber.Payments.Count(p => p.Amount != null));
         }
         else
             Assert.Contains("Карточку обновить не удалось", vm.PaymentStatus);
@@ -517,7 +522,7 @@ public sealed class ServerModeTests : IAsyncDisposable
 
     public async ValueTask DisposeAsync() => await _server.DisposeAsync();
 
-    [Fact]
+    [AvaloniaFact]
     public async Task Payment_LostReplyThenCancellation_DoesNotLeaveCashierInRetryLoop()
     {
         using var client = new HttpClient(new PaymentConnectionFault(_server.Server.CreateHandler(), true))
@@ -556,7 +561,11 @@ public sealed class ServerModeTests : IAsyncDisposable
             if (_recorded && path == "/api/desktop/snapshot") FullReloads++;
             var refreshing = _recorded && path.StartsWith("/api/houses/", StringComparison.Ordinal)
                 && path.EndsWith("/subscribers", StringComparison.Ordinal);
-            if (refreshing) HouseReloads++;
+            if (refreshing)
+            {
+                Assert.Contains("selectedOnly=true", request.RequestUri.Query);
+                HouseReloads++;
+            }
             if (_recorded && !_failed && (loseReply ? recording : refreshing))
             {
                 _failed = true;
