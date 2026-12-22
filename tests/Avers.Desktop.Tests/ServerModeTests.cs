@@ -17,6 +17,7 @@ namespace Avers.Desktop.Tests;
 public sealed class ServerModeTests : IAsyncDisposable
 {
     private readonly SharedServer _server = new();
+    private readonly string _pendingDirectory = Path.Combine(Path.GetTempPath(), $"avers-pending-{Guid.NewGuid():N}");
 
     [Fact]
     public async Task CardConflict_TwoWorkstationsKeepBothEmployeesChanges()
@@ -59,7 +60,7 @@ public sealed class ServerModeTests : IAsyncDisposable
     [InlineData(false)]
     public async Task Payment_WhenServerReplyOrRefreshFails_RecordsOnlyTheChosenMonth(bool loseReply)
     {
-        var handler = new PaymentConnectionFault(_server.Server.CreateHandler(), loseReply);
+        var handler = new PaymentConnectionFault(_server.Server.CreateHandler(), loseReply ? Fault.Reply : Fault.Refresh);
         using var client = new HttpClient(handler)
         {
             BaseAddress = new Uri("http://localhost/")
@@ -500,7 +501,7 @@ public sealed class ServerModeTests : IAsyncDisposable
 
     private async Task<MainViewModel> SignIn(string login, HttpClient? client = null)
     {
-        var vm = App.CreateMainViewModel(new ServerStore(client ?? _server.CreateClient()));
+        var vm = App.CreateMainViewModel(new ServerStore(client ?? _server.CreateClient(), _pendingDirectory));
         vm.LoginName = login;
         vm.Password = "avers";
         await vm.LoginCommand.ExecuteAsync(null);
@@ -520,12 +521,18 @@ public sealed class ServerModeTests : IAsyncDisposable
         return vm;
     }
 
-    public async ValueTask DisposeAsync() => await _server.DisposeAsync();
+    public async ValueTask DisposeAsync()
+    {
+        await _server.DisposeAsync();
+        if (!Directory.Exists(_pendingDirectory)) return;
+        foreach (var file in Directory.EnumerateFiles(_pendingDirectory, "*.pending")) File.Delete(file);
+        Directory.Delete(_pendingDirectory);
+    }
 
     [AvaloniaFact]
     public async Task Payment_LostReplyThenCancellation_DoesNotLeaveCashierInRetryLoop()
     {
-        using var client = new HttpClient(new PaymentConnectionFault(_server.Server.CreateHandler(), true))
+        using var client = new HttpClient(new PaymentConnectionFault(_server.Server.CreateHandler(), Fault.Reply))
         {
             BaseAddress = new Uri("http://localhost/")
         };
@@ -545,7 +552,103 @@ public sealed class ServerModeTests : IAsyncDisposable
         Assert.Equal(1, _server.WithDb(db => db.PaymentOperations.Count()));
     }
 
-    private sealed class PaymentConnectionFault(HttpMessageHandler inner, bool loseReply) : DelegatingHandler(inner)
+    [AvaloniaTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Payment_RestartAfterDisconnect_FirstClickOnlyResolvesPreviousOperation(bool committed)
+    {
+        using var client = new HttpClient(new PaymentConnectionFault(_server.Server.CreateHandler(), committed ? Fault.Reply : Fault.BeforeSend))
+        {
+            BaseAddress = new Uri("http://localhost")
+        };
+        var first = await SignIn("orlov", client);
+        var id = first.SelectedSubscriber!.Id;
+        int CountPaid() => _server.WithDb(db => db.Payments.Count(p => p.SubscriberId == id && p.Amount != null));
+        var before = CountPaid();
+        first.PaymentPayerName = "Плательщик для теста";
+        await first.RecordPaymentCommand.ExecuteAsync(null);
+        Assert.Contains("повторит ту же операцию", first.PaymentStatus);
+        var marker = Assert.Single(Directory.GetFiles(_pendingDirectory));
+        var operation = new Guid(await File.ReadAllBytesAsync(marker));
+        Assert.NotEqual(Guid.Empty, operation);
+        client.Dispose();
+
+        using var retry = new HttpClient(new PaymentConnectionFault(_server.Server.CreateHandler(), Fault.Resolution))
+        {
+            BaseAddress = new Uri("http://localhost/")
+        };
+        var restarted = await SignIn("orlov", retry);
+        Assert.True(restarted.RequiresPaymentCheck);
+        await restarted.RecordPaymentCommand.ExecuteAsync(null);
+        Assert.Contains("Проверка не завершена", restarted.PaymentStatus);
+        Assert.Equal(operation, new Guid(await File.ReadAllBytesAsync(marker)));
+        Assert.True(restarted.RequiresPaymentCheck);
+        await restarted.RecordPaymentCommand.ExecuteAsync(null);
+        Assert.Equal(before + (committed ? 1 : 0), CountPaid());
+        Assert.Contains(committed ? "Оплата подтверждена" : "Оплата не была записана", restarted.PaymentStatus);
+        Assert.False(restarted.RequiresPaymentCheck);
+        Assert.False(File.Exists(marker));
+        if (!committed)
+        {
+            await restarted.RecordPaymentCommand.ExecuteAsync(null);
+            Assert.Equal(before + 1, CountPaid());
+        }
+    }
+
+    [Fact]
+    public void Payment_MarkerSurvivesCompetingClientsAndIsScopedToServerOperatorAndAccount()
+    {
+        PaymentJournal Open(int user = 1, string server = "https://first/") =>
+            new(_pendingDirectory, new Uri(server), user, (_, _) => throw new InvalidOperationException());
+        var id = Guid.NewGuid();
+        Open().Begin(1, id);
+        Assert.Null(Open(2).Find(1));
+        Assert.Null(Open(server: "https://second/").Find(1));
+        Assert.Null(Open().Find(2));
+        Assert.Throws<StoreException>(() => Open().Begin(1, Guid.NewGuid()));
+        Open().Finish(1, Guid.NewGuid());
+        Assert.Equal(id, Open().Find(1));
+        File.WriteAllBytes(Assert.Single(Directory.GetFiles(_pendingDirectory)), [1, 2]);
+        Assert.Throws<StoreException>(() => Open().Find(1));
+    }
+
+    [AvaloniaFact]
+    public async Task Payment_UnwritableJournal_DoesNotSendPayment()
+    {
+        var vm = await SignIn("orlov");
+        await File.WriteAllTextAsync(_pendingDirectory, "Здесь файл вместо каталога");
+        try
+        {
+            await vm.RecordPaymentCommand.ExecuteAsync(null);
+            Assert.Contains("не отправлена", vm.PaymentStatus);
+            Assert.Equal(0, _server.WithDb(db => db.PaymentOperations.Count()));
+        }
+        finally { File.Delete(_pendingDirectory); }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Payment_BadAcknowledgement_RetainsOperationUntilConfirmed(bool timeout)
+    {
+        using var client = new HttpClient(new PaymentConnectionFault(_server.Server.CreateHandler(), timeout ? Fault.Timeout : Fault.Incomplete))
+        {
+            BaseAddress = new Uri("http://localhost/")
+        };
+        var vm = await SignIn("orlov", client);
+        await vm.RecordPaymentCommand.ExecuteAsync(null);
+        Assert.Contains("повторит ту же операцию", vm.PaymentStatus);
+        var marker = Assert.Single(Directory.GetFiles(_pendingDirectory));
+        Assert.Equal(_server.WithDb(db => db.PaymentOperations.Single().Id), new Guid(await File.ReadAllBytesAsync(marker)));
+        await vm.RecordPaymentCommand.ExecuteAsync(null);
+        Assert.StartsWith("Внесена оплата", vm.PaymentStatus);
+        Assert.False(File.Exists(marker));
+        Assert.Equal(1, _server.WithDb(db => db.PaymentOperations.Count()));
+    }
+
+    private enum Fault { BeforeSend, Reply, Refresh, Resolution, Timeout, Incomplete }
+
+    private sealed class PaymentConnectionFault(HttpMessageHandler inner, Fault fault) : DelegatingHandler(inner)
     {
         public int FullReloads { get; private set; }
         public int HouseReloads { get; private set; }
@@ -554,9 +657,14 @@ public sealed class ServerModeTests : IAsyncDisposable
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            var response = await base.SendAsync(request, cancellationToken);
             var path = request.RequestUri!.AbsolutePath;
             var recording = request.Method == HttpMethod.Post && path.EndsWith("/payments", StringComparison.Ordinal);
+            if (fault == Fault.BeforeSend && recording && !_failed)
+            {
+                _failed = true;
+                throw new HttpRequestException("Обрыв до отправки.");
+            }
+            var response = await base.SendAsync(request, cancellationToken);
             _recorded |= recording && response.IsSuccessStatusCode;
             if (_recorded && path == "/api/desktop/snapshot") FullReloads++;
             var refreshing = _recorded && path.StartsWith("/api/houses/", StringComparison.Ordinal)
@@ -566,10 +674,17 @@ public sealed class ServerModeTests : IAsyncDisposable
                 Assert.Contains("selectedOnly=true", request.RequestUri.Query);
                 HouseReloads++;
             }
-            if (_recorded && !_failed && (loseReply ? recording : refreshing))
+            if (!_failed && fault switch
+            {
+                Fault.Resolution => path.EndsWith("/resolve", StringComparison.Ordinal),
+                Fault.Refresh => refreshing,
+                _ => _recorded && recording
+            })
             {
                 _failed = true;
                 response.Dispose();
+                if (fault == Fault.Timeout) return new HttpResponseMessage(System.Net.HttpStatusCode.RequestTimeout);
+                if (fault == Fault.Incomplete) return new HttpResponseMessage { Content = new StringContent("{}") };
                 throw new HttpRequestException("Проверка обрыва соединения.");
             }
             return response;

@@ -12,7 +12,7 @@ using Avers.Domain;
 namespace Avers.Desktop.Data;
 
 /// <summary>Общая база через сервер Аверса. Права проверяет сервер; рабочая дата — сегодняшняя.</summary>
-public sealed class ServerStore(HttpClient http) : IAversStore
+public sealed class ServerStore(HttpClient http, string? pendingDirectory = null) : IAversStore
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
@@ -20,6 +20,7 @@ public sealed class ServerStore(HttpClient http) : IAversStore
     };
 
     public bool IsShared => true;
+    public PaymentJournal? PaymentJournal { get; private set; }
 
     private readonly HttpClient http = WithVersion(http);
 
@@ -55,6 +56,8 @@ public sealed class ServerStore(HttpClient http) : IAversStore
         http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token!.AccessToken);
 
         var me = await Read<CurrentUserDto>(() => http.GetAsync("api/auth/me"));
+        PaymentJournal = new(pendingDirectory ?? Path.Combine(AversPaths.DataDirectory, "PendingPayments"),
+            http.BaseAddress!, me.Id, ResolvePaymentAsync);
         return new AppUser
         {
             Id = me.Id,
@@ -66,7 +69,22 @@ public sealed class ServerStore(HttpClient http) : IAversStore
         };
     }
 
-    public void SignOut() => http.DefaultRequestHeaders.Authorization = null;
+    public void SignOut()
+    {
+        PaymentJournal = null;
+        http.DefaultRequestHeaders.Authorization = null;
+    }
+
+    private async Task<PaymentResolution> ResolvePaymentAsync(int subscriberId, Guid id)
+    {
+        try
+        {
+            var result = await Read<PaymentResolution>(() => http.PostAsync($"api/subscribers/{subscriberId}/payments/{id}/resolve", null));
+            if (result?.OperationId == id) return result;
+        }
+        catch (Exception e) when (e is HttpRequestException or IOException or TaskCanceledException or JsonException or NotSupportedException) { }
+        throw new StoreException("Сервер не подтвердил результат. Повторите проверку.");
+    }
 
     public async Task<AversSnapshot> LoadAsync(AppUser user) =>
         (await Read<AversSnapshot>(() => http.GetAsync("api/desktop/snapshot"))).Link();
@@ -140,8 +158,11 @@ public sealed class ServerStore(HttpClient http) : IAversStore
     {
         try
         {
-            return await Read<PaymentDto>(() => http.PostAsJsonAsync($"api/subscribers/{subscriberId}/payments", request, Json))
-                ?? throw new StoreException("Подтверждение оплаты от сервера не получено.", outcomeUnknown: true);
+            var paid = await Read<PaymentDto>(() => http.PostAsJsonAsync($"api/subscribers/{subscriberId}/payments", request, Json));
+            if (paid is not { IsPaid: true, Amount: not null, Month: >= 1 and <= 12 } || paid.Year != request.Year ||
+                request.Month is { } month && paid.Month != month || request.Amount is { } amount && paid.Amount != amount)
+                throw new StoreException("Сервер не подтвердил месяц и сумму оплаты.", outcomeUnknown: true);
+            return paid;
         }
         catch (Exception e) when (e is HttpRequestException or IOException or TaskCanceledException or JsonException or NotSupportedException)
         {
@@ -513,7 +534,7 @@ public sealed class ServerStore(HttpClient http) : IAversStore
         }
         var message = problem?.Errors?.Values.SelectMany(x => x).FirstOrDefault()
                       ?? problem?.Detail ?? problem?.Title ?? $"Сервер ответил {(int)response.StatusCode}.";
-        throw new StoreException(message, outcomeUnknown: (int)response.StatusCode >= 500,
+        throw new StoreException(message, outcomeUnknown: response.StatusCode == HttpStatusCode.RequestTimeout || (int)response.StatusCode >= 500,
             concurrentEdit: response.StatusCode == HttpStatusCode.Conflict && problem?.Type == "urn:avers:concurrent-edit");
     }
 

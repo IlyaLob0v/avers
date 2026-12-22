@@ -487,6 +487,7 @@ public sealed partial class MainViewModel : ObservableObject
         PrintWithPayDate = value?.PrintAccountWithPayDate ?? true;
         PaymentAmount = "";
         PaymentStatus = "";
+        CheckPendingPayment();
         if (!_holdRefresh)
         {
             if (value is null) RefreshDerived();
@@ -613,6 +614,9 @@ public sealed partial class MainViewModel : ObservableObject
         SearchMatches = [];
         SelectedSearchMatch = null;
         _store.SignOut();
+        _paymentToConfirm = null;
+        _paymentsAwaitingConfirmation.Clear();
+        RequiresPaymentCheck = false;
         User = null;
         FinanceScreen.Clear();
         ResetWorkflows();
@@ -745,7 +749,29 @@ public sealed partial class MainViewModel : ObservableObject
             return;
         }
         var key = (user.Id, subscriber.Id);
-        if (!_paymentsAwaitingConfirmation.TryGetValue(key, out var request))
+        var journal = _store.PaymentJournal;
+        _paymentsAwaitingConfirmation.TryGetValue(key, out var request);
+        if (journal is not null)
+        {
+            try
+            {
+                var previous = journal.Find(subscriber.Id);
+                if (RequiresPaymentCheck || previous != request?.OperationId)
+                {
+                    _paymentsAwaitingConfirmation.Remove(key);
+                    _paymentToConfirm = null;
+                    await ResolvePendingPayment(journal, user, subscriber.Id, previous);
+                    return;
+                }
+            }
+            catch (StoreException e)
+            {
+                RequiresPaymentCheck = true;
+                PaymentStatus = Status = e.Message;
+                return;
+            }
+        }
+        if (request is null)
         {
             var target = SelectedCardPayment?.Payment;
             if (target is not null && !subscriber.Payments.Any(p => p.Id == target.Id)) target = null;
@@ -792,6 +818,13 @@ public sealed partial class MainViewModel : ObservableObject
             }
             _paymentToConfirm = null;
             request = draft with { OperationId = Guid.NewGuid() };
+            try { journal?.Begin(subscriber.Id, request.OperationId.Value); }
+            catch (StoreException e)
+            {
+                CheckPendingPayment();
+                PaymentStatus = Status = e.Message;
+                return;
+            }
         }
 
         BeginWrite();
@@ -804,15 +837,20 @@ public sealed partial class MainViewModel : ObservableObject
             }
             catch (StoreException e)
             {
+                if (User != user) return;
                 if (e.OutcomeUnknown)
                     _paymentsAwaitingConfirmation[key] = request;
                 else if (e.ConcurrentEdit)
                     _paymentsAwaitingConfirmation.Remove(key);
-                PaymentStatus = Status = _paymentsAwaitingConfirmation.ContainsKey(key)
+                var retry = _paymentsAwaitingConfirmation.ContainsKey(key);
+                var warning = retry ? "" : FinishPayment(journal, subscriber.Id, request.OperationId!.Value);
+                if (SelectedSubscriber?.Id != subscriber.Id) return;
+                PaymentStatus = Status = retry
                     ? $"Подтверждение оплаты за {request.Month:00}.{request.Year}, л/с {subscriber.Account}, не получено. «Внести оплату» повторит ту же операцию. {e.Message}"
-                    : e.Message;
+                    : e.Message + warning;
                 return;
             }
+            if (User != user || SelectedSubscriber?.Id != subscriber.Id) return;
             _paymentsAwaitingConfirmation.Remove(key);
             PaymentAmount = "";
             ResetPaymentDetails();
@@ -820,14 +858,14 @@ public sealed partial class MainViewModel : ObservableObject
             PaymentStatus = Status = result;
             try
             {
-                if (User != user || SelectedSubscriber?.Id != subscriber.Id) return;
                 await ShowHouseAsync(subscriber.Id, afterPayment: true);
-                PaymentStatus = Status = result;
             }
             catch (StoreException)
             {
-                PaymentStatus = Status = $"{result} Карточку обновить не удалось. Откройте её заново перед следующей оплатой.";
+                result += " Карточку обновить не удалось. Откройте её заново перед следующей оплатой.";
             }
+            if (User != user || SelectedSubscriber?.Id != subscriber.Id) return;
+            PaymentStatus = Status = result + FinishPayment(journal, subscriber.Id, request.OperationId!.Value);
         }
         finally
         {

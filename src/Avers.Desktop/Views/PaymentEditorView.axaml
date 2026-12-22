@@ -3,7 +3,7 @@
              xmlns:vm="using:Avers.Desktop.ViewModels"
              x:Class="Avers.Desktop.Views.PaymentEditorView" x:DataType="vm:MainViewModel">
   <StackPanel Margin="0,6,0,8" Spacing="6">
-    <WrapPanel Orientation="Horizontal">
+    <WrapPanel Orientation="Horizontal" IsVisible="{Binding !RequiresPaymentCheck}">
       <StackPanel Margin="0,0,8,6"><TextBlock Classes="hint" Text="Год начисления" />
         <ComboBox MinWidth="90" ItemsSource="{Binding CardPaymentYears}" SelectedItem="{Binding CardPaymentYear}" />
       </StackPanel>
@@ -26,8 +26,10 @@
       </StackPanel>
       <Button Classes="primary" VerticalAlignment="Bottom" Margin="0,0,0,6" Content="Внести оплату" Command="{Binding RecordPaymentCommand}" IsEnabled="{Binding CanEditCard}" />
     </WrapPanel>
-    <TextBlock Classes="hint" Text="{Binding PaymentTargetHint}" TextWrapping="Wrap" />
-    <TextBlock Classes="hint" Text="{Binding PaymentConfirmHint}" TextWrapping="Wrap" />
+    <TextBlock IsVisible="{Binding RequiresPaymentCheck}" Text="Сначала проверьте результат предыдущей оплаты. Проверка не вносит деньги." TextWrapping="Wrap" />
+    <Button Classes="primary" IsVisible="{Binding RequiresPaymentCheck}" Content="Проверить оплату" Command="{Binding RecordPaymentCommand}" IsEnabled="{Binding CanEditCard}" />
+    <TextBlock IsVisible="{Binding !RequiresPaymentCheck}" Classes="hint" Text="{Binding PaymentTargetHint}" TextWrapping="Wrap" />
+    <TextBlock IsVisible="{Binding !RequiresPaymentCheck}" Classes="hint" Text="{Binding PaymentConfirmHint}" TextWrapping="Wrap" />
     <TextBlock Text="{Binding PaymentStatus}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
   </StackPanel>
 </UserControl>

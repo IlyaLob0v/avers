@@ -52,10 +52,8 @@ public static class PaymentEndpoints
         {
             if (operation.UserId != userId || operation.SubscriberId != id || operation.Request != requestJson)
                 return Conflict("Этот идентификатор уже использован для другой операции.");
-            var receipt = JsonSerializer.Deserialize<PaymentDto>(operation.Receipt)!;
-            // После отмены строка месяца может содержать уже другой платёж на ту же сумму.
-            if (!await db.Payments.AsNoTracking().AnyAsync(p => p.Id == receipt.Id && p.SubscriberId == id &&
-                p.Revision == receipt.Revision && p.Amount != null && p.Amount == receipt.Amount, ct))
+            var receipt = await CurrentReceipt(db, operation, ct);
+            if (receipt is null)
                 return Conflict("Прежняя оплата отменена или изменена. Повторно деньги не записаны. Обновите карточку и сверьте журнал.");
             return TypedResults.Ok(receipt);
         }
@@ -93,6 +91,54 @@ public static class PaymentEndpoints
                 return await Replay(concurrent);
             throw;
         }
+    }
+
+    private static async Task<PaymentDto?> CurrentReceipt(AversDbContext db, PaymentOperation operation, CancellationToken ct)
+    {
+        var receipt = JsonSerializer.Deserialize<PaymentDto>(operation.Receipt)!;
+        // После отмены строка месяца может содержать уже другой платёж на ту же сумму.
+        return await db.Payments.AsNoTracking().AnyAsync(p => p.Id == receipt.Id && p.SubscriberId == operation.SubscriberId &&
+            p.Revision == receipt.Revision && p.Amount != null && p.Amount == receipt.Amount, ct) ? receipt : null;
+    }
+
+    public static async Task<Results<Ok<PaymentResolution>, NotFound>> Resolve(
+        int id, Guid operationId, ClaimsPrincipal user, AversDbContext db, CancellationToken ct)
+    {
+        var userId = user.AppUserId();
+        if (operationId == Guid.Empty || !await db.Subscribers.AnyAsync(s => s.Id == id, ct))
+            return TypedResults.NotFound();
+
+        Task<PaymentOperation?> Find() => db.PaymentOperations.AsNoTracking().SingleOrDefaultAsync(x => x.Id == operationId, ct);
+        var operation = await Find();
+        if (operation is null)
+        {
+            // Просто «не найдено» опасно: исходный POST ещё может быть в пути.
+            // Один первичный ключ с записью оплаты: проигравшая транзакция откатится целиком.
+            operation = new PaymentOperation
+            {
+                Id = operationId,
+                SubscriberId = id,
+                UserId = userId,
+                Request = PaymentOperation.ClosedWithoutPayment,
+                Receipt = PaymentOperation.ClosedWithoutPayment
+            };
+            db.PaymentOperations.Add(operation);
+            try
+            {
+                await db.SaveChangesAsync(ct);
+            }
+            catch (DbUpdateException)
+            {
+                operation = await Find();
+                if (operation is null) throw;
+            }
+        }
+        if (operation.UserId != userId || operation.SubscriberId != id)
+            return TypedResults.NotFound();
+        if (operation.Request == PaymentOperation.ClosedWithoutPayment)
+            return TypedResults.Ok(new PaymentResolution(operationId, PaymentOutcome.NotRecorded));
+        var receipt = await CurrentReceipt(db, operation, ct);
+        return TypedResults.Ok(new PaymentResolution(operationId, receipt is null ? PaymentOutcome.Changed : PaymentOutcome.Applied, receipt));
     }
 
     private static ProblemHttpResult Conflict(string detail) =>

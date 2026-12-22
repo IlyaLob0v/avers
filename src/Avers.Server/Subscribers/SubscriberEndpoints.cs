@@ -34,6 +34,7 @@ public static class SubscriberEndpoints
         api.MapGet("/subscribers/{id:int}/court-cases", (int id, AversDbContext db) => TypedResults.Ok(CourtCases.Load(db, id)))
             .RequireAuthorization(Policies.LegalView).LogsView("История судебных дел", AccessLogFilter.Subscriber("id"));
         api.MapPost("/subscribers/{id:int}/payments", PaymentEndpoints.Record).RequireAuthorization(Policies.PaymentsCreate).AllowPilotWrite();
+        api.MapPost("/subscribers/{id:int}/payments/{operationId:guid}/resolve", PaymentEndpoints.Resolve).RequireAuthorization(Policies.PaymentsCreate).AllowPilotWrite();
         api.MapPost("/subscribers/{id:int}/court-cases", (int id, CourtCaseRequest r, ClaimsPrincipal u, AversDbContext db, TimeProvider t) =>
             ApartmentEndpoints.SaveCourtCase(id, 0, r, u, db, t)).RequireAuthorization(Policies.CourtCasesEdit);
         api.MapPut("/subscribers/{id:int}/court-cases/{caseId:int}", ApartmentEndpoints.SaveCourtCase).RequireAuthorization(Policies.CourtCasesEdit);
