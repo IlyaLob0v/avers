@@ -16,6 +16,7 @@ public sealed partial class MainViewModel : ObservableObject
     private readonly IAversStore _store;
     private readonly DateOnly _today;
     private List<House> _houses = [];
+    private Dictionary<int, House> _housesById = [];
     /// <summary>Абоненты выбранного дома: грузятся при выборе дома, вся база в память не читается.</summary>
     private List<Subscriber> _subscribers = [];
     private int _houseSubscribersVersion;
@@ -198,6 +199,7 @@ public sealed partial class MainViewModel : ObservableObject
             Streets.Add(s);
 
         _houses = data.Houses;
+        _housesById = _houses.ToDictionary(h => h.Id);
         OnPropertyChanged(nameof(FindStreetSuggestions));
         OnPropertyChanged(nameof(FindHouseSuggestions));
         // Заявок в снимке нет: уже загруженные строки только переставляем на новые дома.
@@ -216,7 +218,7 @@ public sealed partial class MainViewModel : ObservableObject
         RefreshTotals();
 
         // После записи остаёмся на том же доме и квартире; экраны пересчитываем один раз, в конце.
-        var keep = _houses.FirstOrDefault(h => h.Id == keepHouseId);
+        var keep = keepHouseId is { } id ? _housesById.GetValueOrDefault(id) : null;
         _holdRefresh = true;
         SelectedStreet = Streets.FirstOrDefault(s => s.Id == keep?.StreetId);
         RefreshHouses();
@@ -233,10 +235,7 @@ public sealed partial class MainViewModel : ObservableObject
     private async Task LoadTicketsAfterLoginAsync()
     {
         if (!_seesTickets) return;
-        await TicketsScreen.LoadTicketYearsAsync();
-        // force: журнал мог уже начать грузиться при выборе дома, здесь нужно дождаться ответа.
-        await TicketsScreen.RefreshTicketsAsync(force: true);
-        await TicketsScreen.LoadOekDayAsync();
+        await Task.WhenAll(TicketsScreen.LoadTicketYearsAsync(), TicketsScreen.RefreshTicketsAsync(), TicketsScreen.LoadOekDayAsync());
     }
 
     /// <summary>
@@ -265,9 +264,8 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>Связывает строки заявок с домами снимка (улица, организация).</summary>
     internal void LinkTickets(IEnumerable<WorkTicket> tickets)
     {
-        var houses = _houses.ToDictionary(h => h.Id);
         foreach (var t in tickets)
-            t.House = houses.GetValueOrDefault(t.HouseId) ?? t.House;
+            t.House = _housesById.GetValueOrDefault(t.HouseId) ?? t.House;
     }
 
     /// <summary>Невыполненные заявки выбранного дома — отдельным запросом: в паспорт приходят только последние 1000.</summary>
@@ -365,7 +363,7 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>Переходит к дому абонента и выбирает его квартиру.</summary>
     internal async Task ShowSubscriberAsync(int subscriberId, int houseId)
     {
-        var house = _houses.FirstOrDefault(h => h.Id == houseId);
+        var house = _housesById.GetValueOrDefault(houseId);
         if (house is null)
         {
             SelectedSubscriber = null;
@@ -518,7 +516,8 @@ public sealed partial class MainViewModel : ObservableObject
     {
         if (_holdRefresh) return;
         NotifyWorkflowContextChanged();
-        TicketsScreen.RefreshTickets();
+        // При входе журнал загружается один раз в LoadTicketsAfterLoginAsync.
+        if (User is not null) TicketsScreen.RefreshTickets();
         _ = LoadHouseTicketsAsync();
         RebuildPayments();
         ArchiveScreen.SelectSubscriber(SelectedSubscriber?.Id);

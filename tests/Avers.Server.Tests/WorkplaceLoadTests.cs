@@ -76,7 +76,7 @@ public sealed class WorkplaceLoadTests(ITestOutputHelper output)
 
     private enum Route { Snapshot, Full, House, Card }
 
-    private static async Task<Sample> Measure(HttpClient client, int index, int month, Route route)
+    private static async Task<Sample> Measure(HttpClient client, int index, int month, Route route, Action<string, double>? stage = null)
     {
         var watch = Stopwatch.StartNew();
         var bytes = 0;
@@ -89,13 +89,16 @@ public sealed class WorkplaceLoadTests(ITestOutputHelper output)
             var receipt = await response.Content.ReadAsByteArrayAsync();
             bytes += receipt.Length;
             Assert.Equal(150m, JsonSerializer.Deserialize<PaymentDto>(receipt, Json)!.Amount);
+            stage?.Invoke("payment", watch.Elapsed.TotalMilliseconds);
         }
         if (route is Route.Snapshot or Route.Full)
         {
-            var snapshot = await client.GetByteArrayAsync("/api/desktop/snapshot");
+            var snapshot = await client.GetByteArrayAsync("/api/desktop/snapshot?compact=true");
+            stage?.Invoke("snapshot", watch.Elapsed.TotalMilliseconds);
             bytes += snapshot.Length;
             var data = JsonSerializer.Deserialize<AversSnapshot>(snapshot, Json)!.Link();
             Assert.Contains(data.Houses, h => h.Id == BaseId);
+            stage?.Invoke("linked", watch.Elapsed.TotalMilliseconds);
         }
         if (month != 0)
         {
@@ -112,6 +115,43 @@ public sealed class WorkplaceLoadTests(ITestOutputHelper output)
             Assert.Equal(150m, selected.Payments.Single(p => p.Year == 2026 && p.Month == month).Amount);
         }
         return new(watch.Elapsed.TotalMilliseconds, bytes);
+    }
+
+    [LoadFact]
+    public async Task ColdStart_FirstRequests()
+    {
+        await using var app = new AversApp { UseConnectionPool = true };
+        Assert.Equal(Flats * Months, await app.WithDbAsync(Seed));
+        var count = Environment.GetEnvironmentVariable("AVERS_COLD_SINGLE") == "1" ? 1 : Sessions;
+        var users = await Task.WhenAll(Enumerable.Range(0, count).Select(i => app.LoginAsync($"cash{i}")));
+        try
+        {
+            var full = Environment.GetEnvironmentVariable("AVERS_COLD_FULL") == "1";
+            var route = full ? Route.Full : Route.Snapshot;
+            var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var wave = new Stopwatch();
+            var calls = users.Select(async (client, i) =>
+            {
+                await start.Task;
+                var elapsed = new Dictionary<string, double> { ["queue"] = wave.Elapsed.TotalMilliseconds };
+                var sample = await Measure(client, i, full ? 1 : 0, route, (name, ms) => elapsed[name] = ms);
+                elapsed["bytes"] = sample.Bytes;
+                elapsed["total"] = sample.Ms;
+                return elapsed;
+            }).ToArray();
+            wave.Start();
+            start.SetResult();
+            var results = await Task.WhenAll(calls);
+            foreach (var stage in results[0].Keys)
+            {
+                var times = results.Select(r => r[stage]).Order().ToArray();
+                output.WriteLine($"COLD n={count} route={route} step={stage} p50={times[(count - 1) / 2]:F1} p95={times[(int)Math.Ceiling(count * .95) - 1]:F1} max={times[^1]:F1}");
+            }
+            Assert.Equal(full ? count : 0, await app.WithDbAsync(db => db.PaymentOperations.CountAsync(o => o.SubscriberId >= BaseId)));
+            Assert.Equal(full ? count : 0, await app.WithDbAsync(db => db.Payments.CountAsync(p =>
+                p.SubscriberId >= BaseId && p.Year == 2026 && p.Amount != null)));
+        }
+        finally { foreach (var user in users) user.Dispose(); }
     }
 
     [LoadFact]

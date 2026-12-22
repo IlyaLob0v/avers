@@ -247,7 +247,7 @@ public class OekImportTests
         {
             using var other = database.CreateContext();
             var s = other.Subscribers.Single(x => x.Account == "1");
-            var (_, error) = Payments.Record(other, s, 2026, 8, 150, new DateOnly(2026, 9, 20), "Касса", null, "Кассир", "Кассир", At);
+            var (_, error) = Payments.RecordAsync(other, s, 2026, 8, 150, new DateOnly(2026, 9, 20), "Касса", null, "Кассир", "Кассир", At).GetAwaiter().GetResult();
             Assert.Null(error);
         });
         using var db = database.CreateContext(cashier);

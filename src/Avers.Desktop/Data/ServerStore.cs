@@ -87,7 +87,7 @@ public sealed class ServerStore(HttpClient http, string? pendingDirectory = null
     }
 
     public async Task<AversSnapshot> LoadAsync(AppUser user) =>
-        (await Read<AversSnapshot>(() => http.GetAsync("api/desktop/snapshot"))).Link();
+        (await Read<AversSnapshot>(() => http.GetAsync("api/desktop/snapshot?compact=true")).ConfigureAwait(false)).Link();
 
     public Task<HouseSubscribers> LoadHouseDataAsync(int houseId, int? subscriberId, bool afterPayment)
     {
@@ -488,9 +488,9 @@ public sealed class ServerStore(HttpClient http, string? pendingDirectory = null
 
     private async Task<T> Read<T>(Func<Task<HttpResponseMessage>> request)
     {
-        using var response = await Send(request);
-        await EnsureSuccess(response);
-        return (await response.Content.ReadFromJsonAsync<T>(Json))!;
+        using var response = await Send(request).ConfigureAwait(false);
+        await EnsureSuccess(response).ConfigureAwait(false);
+        return (await response.Content.ReadFromJsonAsync<T>(Json).ConfigureAwait(false))!;
     }
 
     private async Task Write(Func<Task<HttpResponseMessage>> request)
@@ -503,7 +503,7 @@ public sealed class ServerStore(HttpClient http, string? pendingDirectory = null
     {
         try
         {
-            return await request();
+            return await request().ConfigureAwait(false);
         }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException)
         {

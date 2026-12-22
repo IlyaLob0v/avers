@@ -11,6 +11,31 @@ namespace Avers.Server.Tests;
 
 public class DesktopTests
 {
+    [Theory]
+    [InlineData("orlov")]
+    [InlineData("sokolova")]
+    [InlineData("novikov")]
+    public async Task Snapshot_CompactRestoresSameFieldsIncludingUnservicedHouses(string login)
+    {
+        await using var app = new AversApp();
+        using var client = await app.LoginAsync(login);
+        await app.WithDbAsync(async db =>
+        {
+            var house = await db.Houses.FirstAsync(h => h.Id == 1);
+            house.Serviced = false;
+            house.Latitude = 54.99;
+            house.OpenFault = "Неисправность";
+            return await db.SaveChangesAsync();
+        });
+        var full = await client.GetByteArrayAsync("/api/desktop/snapshot");
+        var compact = await client.GetByteArrayAsync("/api/desktop/snapshot?compact=true");
+        Assert.True(compact.Length < full.Length, $"Обычный ответ {full.Length} байт, компактный {compact.Length} байт.");
+        var expected = JsonSerializer.Deserialize<AversSnapshot>(full, Json)!;
+        var actual = JsonSerializer.Deserialize<AversSnapshot>(compact, Json)!;
+        Assert.False(actual.Houses.Single(h => h.Id == 1).Serviced);
+        Assert.Equal(JsonSerializer.Serialize(expected, Json), JsonSerializer.Serialize(actual, Json));
+    }
+
     [Fact]
     public async Task IntercomHistory_IsLoadedOnlyForChosenHouse()
     {

@@ -60,16 +60,19 @@ try
     }
 
     var measurements = new List<object>();
-    object Measure(string name, Func<AversDbContext, object> read)
+    Task<object> Measure(string name, Func<AversDbContext, object> read) =>
+        MeasureAsync(name, db => Task.FromResult(read(db)));
+
+    async Task<object> MeasureAsync(string name, Func<AversDbContext, Task<object>> read)
     {
-        using (var warm = new AversDbContext(options)) read(warm);
+        using (var warm = new AversDbContext(options)) await read(warm);
         var elapsed = new List<double>();
         var payload = 0;
         for (var i = 0; i < 5; i++)
         {
             using var db = new AversDbContext(options);
             var timer = Stopwatch.StartNew();
-            payload = JsonSerializer.SerializeToUtf8Bytes(read(db)).Length;
+            payload = JsonSerializer.SerializeToUtf8Bytes(await read(db)).Length;
             elapsed.Add(timer.Elapsed.TotalMilliseconds);
         }
         elapsed.Sort();
@@ -78,7 +81,7 @@ try
     Console.Error.WriteLine("Проверяю целостность сценария и измеряю запросы.");
     using (var db = new AversDbContext(options))
     {
-        var house = HouseSubscribers.Load(db, 1);
+        var house = await HouseSubscribers.LoadAsync(db, 1);
         if (house.Payments.Count != months || house.Subscribers.Count != Math.Min(1000, accounts / 2))
             throw new InvalidOperationException("История дома содержит лишние или потерянные месяцы.");
         var page = Debts.Load(db, today);
@@ -91,11 +94,11 @@ try
         if (archive.TotalCount != months - (months + 2) / 3)
             throw new InvalidOperationException("Архив содержит неверное число исходных операций.");
     }
-    measurements.Add(Measure("Дом: список квартир и история выбранного счёта", db => HouseSubscribers.Load(db, 1)));
-    measurements.Add(Measure("Должники: первая страница", db => Debts.Load(db, today)));
-    measurements.Add(Measure("Должники: отбор по адресу и типу клиента", db => Debts.Load(db, today, new(Address: "Нагрузочная 1", IsLegalEntity: true))));
-    measurements.Add(Measure("Долги по домам", db => Debts.LoadHouseTotals(db, today)));
-    measurements.Add(Measure("Итоги для 1С", db => AccountingReport.Load(db, 1998 + (months - 1) / 12, (months - 1) % 12 + 1)));
+    measurements.Add(await MeasureAsync("Дом: список квартир и история выбранного счёта", async db => await HouseSubscribers.LoadAsync(db, 1)));
+    measurements.Add(await Measure("Должники: первая страница", db => Debts.Load(db, today)));
+    measurements.Add(await Measure("Должники: отбор по адресу и типу клиента", db => Debts.Load(db, today, new(Address: "Нагрузочная 1", IsLegalEntity: true))));
+    measurements.Add(await Measure("Долги по домам", db => Debts.LoadHouseTotals(db, today)));
+    measurements.Add(await Measure("Итоги для 1С", db => AccountingReport.Load(db, 1998 + (months - 1) / 12, (months - 1) % 12 + 1)));
 
     var simultaneous = await Task.WhenAll(Enumerable.Range(0, concurrency).Select(_ => Task.Run(() =>
     {

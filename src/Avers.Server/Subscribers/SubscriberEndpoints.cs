@@ -20,8 +20,8 @@ public static class SubscriberEndpoints
         api.MapGet("/streets", Streets);
         api.MapGet("/streets/{streetId:int}/houses", Houses);
         api.MapGet("/subscribers", Search).LogsView("Поиск абонентов", AccessLogFilter.Query);
-        api.MapGet("/houses/{houseId:int}/subscribers", (int houseId, int? subscriberId, bool? includeSettings, bool? selectedOnly, AversDbContext db) =>
-            TypedResults.Ok(HouseSubscribers.Load(db, houseId, subscriberId, includeSettings == true, selectedOnly == true)))
+        api.MapGet("/houses/{houseId:int}/subscribers", async (int houseId, int? subscriberId, bool? includeSettings, bool? selectedOnly, AversDbContext db, CancellationToken ct) =>
+            TypedResults.Ok(await HouseSubscribers.LoadAsync(db, houseId, subscriberId, includeSettings == true, selectedOnly == true, ct)))
             .LogsView("Абоненты дома", AccessLogFilter.House("houseId"));
         api.MapGet("/debts", DebtPage).RequireAuthorization(Policies.LegalView)
             .LogsView("Список должников", AccessLogFilter.Everyone);

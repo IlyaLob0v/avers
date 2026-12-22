@@ -16,28 +16,27 @@ public sealed class HouseSubscribers
     public int? PaymentWarningMonths { get; set; }
     public bool SelectedOnly { get; set; }
 
-    public static HouseSubscribers Load(AversDbContext db, int houseId, int? subscriberId = null,
-        bool includeSettings = false, bool selectedOnly = false)
+    public static async Task<HouseSubscribers> LoadAsync(AversDbContext db, int houseId, int? subscriberId = null,
+        bool includeSettings = false, bool selectedOnly = false, CancellationToken ct = default)
     {
         var subscribers = db.Subscribers.AsNoTracking().Where(s => s.HouseId == houseId);
         if (selectedOnly) subscribers = subscribers.Where(s => s.Id == subscriberId);
         var result = new HouseSubscribers
         {
             SelectedOnly = selectedOnly,
-            Subscribers = subscribers.OrderBy(s => s.Id).ToList()
+            Subscribers = await subscribers.OrderBy(s => s.Id).ToListAsync(ct)
         };
         if (includeSettings)
         {
-            result.PaymentConfirmFrom = Settings.PaymentConfirmFrom(db);
-            result.PaymentWarningMonths = Settings.PaymentWarningMonths(db);
+            (result.PaymentWarningMonths, result.PaymentConfirmFrom) = await Settings.PaymentThresholdsAsync(db, ct);
         }
         var selected = subscriberId is { } id
             ? result.Subscribers.FirstOrDefault(s => s.Id == id)
             : result.Subscribers.FirstOrDefault(s => s.Account == DemoSeeder.StartAccount) ?? result.Subscribers.FirstOrDefault();
         if (selected is null) return result;
-        result.Payments = db.Payments.AsNoTracking().Where(p => p.SubscriberId == selected.Id).ToList();
+        result.Payments = await db.Payments.AsNoTracking().Where(p => p.SubscriberId == selected.Id).ToListAsync(ct);
         // Судебные дела доступны отдельно в юридическом модуле с проверкой роли.
-        result.Receipts = db.UnifiedReceipts.AsNoTracking().Where(r => r.SubscriberId == selected.Id).ToList();
+        result.Receipts = await db.UnifiedReceipts.AsNoTracking().Where(r => r.SubscriberId == selected.Id).ToListAsync(ct);
         return result;
     }
 

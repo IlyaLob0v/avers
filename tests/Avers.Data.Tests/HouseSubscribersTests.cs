@@ -5,7 +5,7 @@ namespace Avers.Data.Tests;
 public class HouseSubscribersTests
 {
     [Fact]
-    public void Load_ReadsHistoryOnlyForSelectedAccount()
+    public async Task Load_ReadsHistoryOnlyForSelectedAccount()
     {
         using var database = new SqliteDatabase();
         using var db = database.CreateContext();
@@ -20,25 +20,25 @@ public class HouseSubscribersTests
         }
         db.SaveChanges();
 
-        var loaded = HouseSubscribers.Load(db, house.Id);
+        var loaded = await HouseSubscribers.LoadAsync(db, house.Id);
 
         Assert.Equal(2, loaded.Subscribers.Count);
-        var one = HouseSubscribers.Load(db, house.Id, loaded.Subscribers[0].Id, includeSettings: true, selectedOnly: true);
+        var one = await HouseSubscribers.LoadAsync(db, house.Id, loaded.Subscribers[0].Id, includeSettings: true, selectedOnly: true);
         Assert.True(one.SelectedOnly);
         Assert.Equal(loaded.Subscribers[0].Id, Assert.Single(one.Subscribers).Id);
         Assert.NotNull(one.PaymentConfirmFrom);
         Assert.Equal(loaded.Payments.Count, one.Payments.Count);
-        var wrongHouse = HouseSubscribers.Load(db, -1, loaded.Subscribers[0].Id, selectedOnly: true);
+        var wrongHouse = await HouseSubscribers.LoadAsync(db, -1, loaded.Subscribers[0].Id, selectedOnly: true);
         Assert.Empty(wrongHouse.Subscribers);
         Assert.Empty(wrongHouse.Payments);
-        Assert.Empty(HouseSubscribers.Load(db, house.Id, selectedOnly: true).Subscribers);
+        Assert.Empty((await HouseSubscribers.LoadAsync(db, house.Id, selectedOnly: true)).Subscribers);
         Assert.Equal(29, loaded.Payments.Count);
         var selected = loaded.Subscribers.Single(s => s.Account == DemoSeeder.StartAccount);
         Assert.All(loaded.Payments, p => Assert.Equal(selected.Id, p.SubscriberId));
         Assert.Equal(selected.Id, Assert.Single(loaded.Receipts).SubscriberId);
         var other = loaded.Subscribers.Single(s => s.Account == "other");
-        var changed = HouseSubscribers.Load(db, house.Id, other.Id);
+        var changed = await HouseSubscribers.LoadAsync(db, house.Id, other.Id);
         Assert.All(changed.Payments, p => Assert.Equal(other.Id, p.SubscriberId));
-        Assert.Empty(HouseSubscribers.Load(db, house.Id, int.MaxValue).Payments);
+        Assert.Empty((await HouseSubscribers.LoadAsync(db, house.Id, int.MaxValue)).Payments);
     }
 }

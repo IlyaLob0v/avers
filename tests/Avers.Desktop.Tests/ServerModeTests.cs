@@ -19,6 +19,41 @@ public sealed class ServerModeTests : IAsyncDisposable
     private readonly SharedServer _server = new();
     private readonly string _pendingDirectory = Path.Combine(Path.GetTempPath(), $"avers-pending-{Guid.NewGuid():N}");
 
+    [AvaloniaTheory]
+    [InlineData("orlov")]
+    [InlineData("sokolova")]
+    public async Task Login_DispatcherLoadsEachDirectoryAndJournalOnlyOnce(string login)
+    {
+        var handler = new StartupRequests(_server.Server.CreateHandler());
+        using var client = new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") };
+        var vm = App.CreateMainViewModel(new ServerStore(client, _pendingDirectory));
+        vm.LoginName = login;
+        vm.Password = "avers";
+        await vm.LoginCommand.ExecuteAsync(null);
+
+        Assert.Null(vm.LoginError);
+        Assert.NotEmpty(vm.Streets);
+        Assert.NotEmpty(vm.TicketsScreen.TicketYears);
+        var paths = handler.Requests.ToArray();
+        Assert.Single(paths, x => x.AbsolutePath == "/api/desktop/snapshot");
+        Assert.Single(paths, x => x.AbsolutePath == "/api/tickets/years");
+        Assert.Single(paths, x => x.AbsolutePath == "/api/tickets/by-month");
+        // Журнал за период и отдельный срез дня для ОЭК.
+        Assert.Equal(2, paths.Where(x => x.AbsolutePath == "/api/tickets").Distinct().Count());
+        Assert.Equal(2, paths.Count(x => x.AbsolutePath == "/api/tickets"));
+    }
+
+    private sealed class StartupRequests(HttpMessageHandler inner) : DelegatingHandler(inner)
+    {
+        public readonly System.Collections.Concurrent.ConcurrentQueue<Uri> Requests = new();
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Requests.Enqueue(request.RequestUri!);
+            return base.SendAsync(request, cancellationToken);
+        }
+    }
+
     [Fact]
     public async Task CardConflict_TwoWorkstationsKeepBothEmployeesChanges()
     {

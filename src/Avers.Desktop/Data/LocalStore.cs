@@ -38,17 +38,17 @@ public sealed class LocalStore(IDbContextFactory<AversDbContext> db, DateOnly to
 
     public void SignOut() { }
 
-    public Task<AversSnapshot> LoadAsync(AppUser user)
+    public async Task<AversSnapshot> LoadAsync(AppUser user)
     {
         using var ctx = db.CreateDbContext();
-        return Task.FromResult(AversSnapshot.Load(ctx, user.Role).Link());
+        return (await AversSnapshot.LoadAsync(ctx, user.Role)).Link();
     }
 
-    public Task<HouseSubscribers> LoadHouseDataAsync(int houseId, int? subscriberId, bool afterPayment)
+    public async Task<HouseSubscribers> LoadHouseDataAsync(int houseId, int? subscriberId, bool afterPayment)
     {
         using var ctx = db.CreateDbContext();
-        return Task.FromResult(HouseSubscribers.Load(ctx, houseId, subscriberId,
-            includeSettings: afterPayment, selectedOnly: afterPayment && subscriberId != null));
+        return await HouseSubscribers.LoadAsync(ctx, houseId, subscriberId,
+            includeSettings: afterPayment, selectedOnly: afterPayment && subscriberId != null);
     }
 
     public Task<List<SubscriberMatch>> FindSubscribersAsync(SearchMode mode, string query, string street, string house, string apartment, string section)
@@ -93,16 +93,16 @@ public sealed class LocalStore(IDbContextFactory<AversDbContext> db, DateOnly to
         return Task.FromResult(AccountingReport.Load(ctx, year, month));
     }
 
-    public Task<PaymentDto> RecordPaymentAsync(int subscriberId, RecordPaymentRequest request, AppUser user)
+    public async Task<PaymentDto> RecordPaymentAsync(int subscriberId, RecordPaymentRequest request, AppUser user)
     {
         using var ctx = db.CreateDbContext();
         var subscriber = ctx.Subscribers.First(s => s.Id == subscriberId);
-        var (p, error) = Payments.Record(ctx, subscriber, request.Year, request.Month, request.Amount,
+        var (p, error) = await Payments.RecordAsync(ctx, subscriber, request.Year, request.Month, request.Amount,
             request.PaidAt ?? Today, request.Source, request.PayerName, user.DisplayName,
             ChangeLog.Who(ctx, user.Id), DateTimeOffset.UtcNow);
         return p is null
             ? throw new StoreException(error!)
-            : Task.FromResult(new PaymentDto(p.Id, p.Year, p.Month, p.Tariff, p.Amount, p.PaidAt, p.Source, true, p.RecordedBy, p.PayerName, p.Revision));
+            : new PaymentDto(p.Id, p.Year, p.Month, p.Tariff, p.Amount, p.PaidAt, p.Source, true, p.RecordedBy, p.PayerName, p.Revision);
     }
 
     public Task<List<IntercomTicket>> LoadIntercomTicketsAsync(int houseId)

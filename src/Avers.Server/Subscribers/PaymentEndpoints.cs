@@ -15,7 +15,7 @@ public static class PaymentEndpoints
     public static PaymentDto ToDto(YearPayment p) =>
         new(p.Id, p.Year, p.Month, p.Tariff, p.Amount, p.PaidAt, p.Source, p.Amount is not null, p.RecordedBy, p.PayerName, p.Revision);
 
-    /// <summary>Вносит оплату за месяц (<see cref="Payments.Record"/>).</summary>
+    /// <summary>Вносит оплату за месяц (<see cref="Payments.RecordAsync"/>).</summary>
     public static async Task<Results<Ok<PaymentDto>, NotFound, ValidationProblem, ProblemHttpResult>> Record(
         int id, RecordPaymentRequest request, ClaimsPrincipal user, AversDbContext db, TimeProvider time, CancellationToken ct)
     {
@@ -65,13 +65,13 @@ public static class PaymentEndpoints
         if (subscriber is null)
             return TypedResults.NotFound();
 
-        var login = user.Identity?.Name;
-        var recordedBy = await db.Users.AsNoTracking().Where(u => u.Login == login)
-            .Select(u => u.DisplayName).FirstOrDefaultAsync(ct) ?? login ?? "";
+        var cashier = await db.Users.AsNoTracking().Where(u => u.Id == userId)
+            .Select(u => new { u.DisplayName, u.Login }).SingleAsync(ct);
         try
         {
-            var (target, error) = Payments.Record(db, subscriber, request.Year, request.Month, request.Amount,
-                request.PaidAt ?? time.Today(), request.Source, request.PayerName, recordedBy, ChangeLog.Who(db, userId), time.GetUtcNow(),
+            var (target, error) = await Payments.RecordAsync(db, subscriber, request.Year, request.Month, request.Amount,
+                request.PaidAt ?? time.Today(), request.Source, request.PayerName, cashier.DisplayName,
+                $"{cashier.DisplayName} ({cashier.Login})", time.GetUtcNow(),
                 request.OperationId is { } operationId ? payment => db.PaymentOperations.Add(new PaymentOperation
                 {
                     Id = operationId,
@@ -79,7 +79,7 @@ public static class PaymentEndpoints
                     SubscriberId = id,
                     Request = requestJson,
                     Receipt = JsonSerializer.Serialize(ToDto(payment))
-                }) : null);
+                }) : null, ct);
             if (target is not null)
                 return TypedResults.Ok(ToDto(target));
             return await FindOperation() is { } concurrent ? await Replay(concurrent) : Conflict(error!);
