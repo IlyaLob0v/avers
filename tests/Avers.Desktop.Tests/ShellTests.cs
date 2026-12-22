@@ -12,6 +12,23 @@ namespace Avers.Desktop.Tests;
 
 public class ShellTests
 {
+    [AvaloniaFact]
+    public void Modules_AreCreatedOnDemandAndClearedOnLogout()
+    {
+        using var app = new DesktopApp("sokolova", selectRecord: false);
+        var pages = app.Window.FindControl<Panel>("ModulePages")!;
+        Assert.Single(pages.Children);
+        app.Go(AppModule.Abon);
+        var page = Assert.Single(pages.Children, c => c.IsEffectivelyVisible);
+        app.Go(AppModule.Desktop);
+        app.Go(AppModule.Abon);
+        Assert.Equal(2, pages.Children.Count);
+        Assert.Same(page, Assert.Single(pages.Children, c => c.IsEffectivelyVisible));
+        app.Vm.LogoutCommand.Execute(null);
+        app.Pump();
+        Assert.Empty(pages.Children);
+    }
+
     [AvaloniaTheory]
     [InlineData("sokolova", true)]
     [InlineData("lawyer", false)]
@@ -59,6 +76,7 @@ public class ShellTests
         {
             app.Go(module);
             Assert.Equal(module, app.Vm.Module);
+            Assert.Single(app.Window.FindControl<Panel>("ModulePages")!.Children, c => c.IsEffectivelyVisible);
             Assert.DoesNotContain("Макет", app.Vm.Status);
             Assert.NotNull(app.Window.CaptureRenderedFrame());
             var unbound = app.Window.GetLogicalDescendants().OfType<Button>()

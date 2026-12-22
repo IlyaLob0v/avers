@@ -3,7 +3,6 @@
         xmlns:vm="using:Avers.Desktop.ViewModels"
         xmlns:views="using:Avers.Desktop.Views"
         xmlns:d="using:Avers.Domain"
-        xmlns:ctl="using:Avers.Desktop.Controls"
         x:Class="Avers.Desktop.Views.MainWindow"
         x:DataType="vm:MainViewModel"
         Title="{Binding WindowTitle}"
@@ -199,57 +198,7 @@
       </Border>
 
       <views:EditGuardView DockPanel.Dock="Top" IsVisible="{Binding HasPendingEditTransition}" />
-      <Panel IsEnabled="{Binding CanUseWorkspace}">
-        <views:DesktopView IsVisible="{Binding Module, Converter={x:Static ctl:Is.Equal}, ConverterParameter={x:Static d:AppModule.Desktop}}" />
-        <views:AbonView IsVisible="{Binding Module, Converter={x:Static ctl:Is.Equal}, ConverterParameter={x:Static d:AppModule.Abon}}" />
-        <Panel IsVisible="{Binding Module, Converter={x:Static ctl:Is.Equal}, ConverterParameter={x:Static d:AppModule.Disp}}">
-          <views:DispView DataContext="{Binding TicketsScreen}" />
-        </Panel>
-        <Panel IsVisible="{Binding Module, Converter={x:Static ctl:Is.Equal}, ConverterParameter={x:Static d:AppModule.Ticket}}">
-          <views:TicketView DataContext="{Binding TicketsScreen}" />
-        </Panel>
-        <views:AntenView IsVisible="{Binding Module, Converter={x:Static ctl:Is.Equal}, ConverterParameter={x:Static d:AppModule.Anten}}" />
-        <views:AntenInfoView IsVisible="{Binding Module, Converter={x:Static ctl:Is.Equal}, ConverterParameter={x:Static d:AppModule.AntenInfo}}" />
-        <Panel IsVisible="{Binding Module, Converter={x:Static ctl:Is.Equal}, ConverterParameter={x:Static d:AppModule.Scheme}}">
-          <views:SchemeView DataContext="{Binding SchemeScreen}" />
-        </Panel>
-        <views:SubscriberView IsVisible="{Binding Module, Converter={x:Static ctl:Is.Equal}, ConverterParameter={x:Static d:AppModule.Subscriber}}" />
-        <Panel IsVisible="{Binding Module, Converter={x:Static ctl:Is.Equal}, ConverterParameter={x:Static d:AppModule.PrDubl}}">
-          <views:PrDublView DataContext="{Binding ReceiptsScreen}" />
-        </Panel>
-        <Panel IsVisible="{Binding Module, Converter={x:Static ctl:Is.Equal}, ConverterParameter={x:Static d:AppModule.Contract}}">
-          <views:ContractView DataContext="{Binding ContractsScreen}" />
-        </Panel>
-        <views:PrintView IsVisible="{Binding Module, Converter={x:Static ctl:Is.Equal}, ConverterParameter={x:Static d:AppModule.Print}}" />
-        <Panel IsVisible="{Binding Module, Converter={x:Static ctl:Is.Equal}, ConverterParameter={x:Static d:AppModule.Ppr}}">
-          <views:PprView DataContext="{Binding PprScreen}" />
-        </Panel>
-        <Panel IsVisible="{Binding Module, Converter={x:Static ctl:Is.Equal}, ConverterParameter={x:Static d:AppModule.Legal}}">
-          <views:LegalView DataContext="{Binding LegalScreen}" />
-        </Panel>
-        <Panel IsVisible="{Binding Module, Converter={x:Static ctl:Is.Equal}, ConverterParameter={x:Static d:AppModule.Claim}}">
-          <views:ClaimView DataContext="{Binding LegalScreen}" />
-        </Panel>
-        <Panel IsVisible="{Binding Module, Converter={x:Static ctl:Is.Equal}, ConverterParameter={x:Static d:AppModule.Reports}}">
-          <views:ReportsView DataContext="{Binding ReportsScreen}" />
-        </Panel>
-        <Panel IsVisible="{Binding Module, Converter={x:Static ctl:Is.Equal}, ConverterParameter={x:Static d:AppModule.Finance}}">
-          <views:FinanceView DataContext="{Binding FinanceScreen}" />
-        </Panel>
-        <Panel IsVisible="{Binding Module, Converter={x:Static ctl:Is.Equal}, ConverterParameter={x:Static d:AppModule.Phonebook}}">
-          <views:PhonebookView DataContext="{Binding PhonebookScreen}" />
-        </Panel>
-        <Panel IsVisible="{Binding Module, Converter={x:Static ctl:Is.Equal}, ConverterParameter={x:Static d:AppModule.Domofo}}">
-          <views:DomofoView DataContext="{Binding IntercomScreen}" />
-        </Panel>
-        <views:ReaderView IsVisible="{Binding Module, Converter={x:Static ctl:Is.Equal}, ConverterParameter={x:Static d:AppModule.Reader}}" />
-        <Panel IsVisible="{Binding Module, Converter={x:Static ctl:Is.Equal}, ConverterParameter={x:Static d:AppModule.Access}}">
-          <views:AccessView DataContext="{Binding AccessScreen}" />
-        </Panel>
-        <Panel IsVisible="{Binding Module, Converter={x:Static ctl:Is.Equal}, ConverterParameter={x:Static d:AppModule.ChangeLog}}">
-          <views:ChangeLogView DataContext="{Binding ChangeLogScreen}" />
-        </Panel>
-      </Panel>
+      <Panel x:Name="ModulePages" IsEnabled="{Binding CanUseWorkspace}" />
     </DockPanel>
     <ProgressBar IsVisible="{Binding IsLoadingSubscriber}" IsIndeterminate="True" Height="3" VerticalAlignment="Top"
                  AutomationProperties.Name="Загрузка данных абонента" />

@@ -43,6 +43,23 @@ public sealed class ServerModeTests : IAsyncDisposable
         Assert.Equal(2, paths.Count(x => x.AbsolutePath == "/api/tickets"));
     }
 
+    [AvaloniaFact]
+    public async Task Card_LoadsHouseTicketsAndScansOnlyWhenTheirModulesOpen()
+    {
+        var handler = new StartupRequests(_server.Server.CreateHandler());
+        using var client = new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") };
+        var vm = await SignIn("orlov", client);
+        vm.GoCommand.Execute(AppModule.Abon);
+        var scans = $"/api/subscribers/{vm.SelectedSubscriber!.Id}/contract-documents";
+        static bool HouseTickets(Uri uri) => uri.AbsolutePath == "/api/tickets" && uri.Query.Contains("houseId=");
+        Assert.DoesNotContain(handler.Requests, u => u.AbsolutePath == scans);
+        Assert.DoesNotContain(handler.Requests, HouseTickets);
+        vm.GoCommand.Execute(AppModule.Contract);
+        Assert.Single(handler.Requests, u => u.AbsolutePath == scans);
+        vm.GoCommand.Execute(AppModule.Anten);
+        Assert.Contains(handler.Requests, HouseTickets);
+    }
+
     private sealed class StartupRequests(HttpMessageHandler inner) : DelegatingHandler(inner)
     {
         public readonly System.Collections.Concurrent.ConcurrentQueue<Uri> Requests = new();

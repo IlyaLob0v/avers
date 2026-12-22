@@ -274,7 +274,7 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>Заявки выбранного дома — для паспорта дома и числа невыполненных на экране приёма.</summary>
     private async Task LoadHouseTicketsAsync(bool force = false)
     {
-        var house = SelectedHouse;
+        var house = Module is AppModule.Anten or AppModule.Disp or AppModule.Ticket ? SelectedHouse : null;
         if (!force && house?.Id == _houseTicketsOf) return;
         _houseTicketsOf = house?.Id;
         var version = ++_houseTicketsVersion;
@@ -291,6 +291,7 @@ public sealed partial class MainViewModel : ObservableObject
             }
             catch (StoreException e)
             {
+                if (version != _houseTicketsVersion) return;
                 Status = e.Message;
                 _houseTicketsOf = null;
             }
@@ -430,6 +431,8 @@ public sealed partial class MainViewModel : ObservableObject
 
     partial void OnModuleChanged(AppModule value)
     {
+        _ = LoadHouseTicketsAsync();
+        ContractsScreen.RefreshContractDocumentContext();
         if (value == AppModule.Reader) _ = LoadReaderTicketsAsync(force: true);
         else ClearReaderTickets();
         MarkCurrent();
