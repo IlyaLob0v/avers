@@ -4,7 +4,7 @@
              xmlns:d="using:Avers.Domain"
              x:Class="Avers.Desktop.Views.DomofoView"
              x:DataType="vm:IntercomViewModel">
-  <StackPanel Margin="16,0,16,12">
+  <Grid RowDefinitions="Auto,*" Margin="16,0,16,12">
     <Border Classes="card" Padding="12,6" Margin="0,0,0,10">
       <StackPanel Orientation="Horizontal">
         <TextBlock Classes="label" Text="Улица" />
@@ -26,7 +26,8 @@
         <Button Content="Печать" Command="{Binding PrintIntercomCommand}" ToolTip.Tip="Панели подъездов и невыполненные заявки, PDF" />
       </StackPanel>
     </Border>
-    <Grid ColumnDefinitions="*,*" VerticalAlignment="Top">
+    <ScrollViewer Grid.Row="1" x:Name="IntercomDetails">
+    <Grid ColumnDefinitions="2*,3*" VerticalAlignment="Top">
       <HeaderedContentControl Classes="group" Margin="0,0,5,0" Header="Панель подъезда">
         <StackPanel>
           <StackPanel IsVisible="{Binding HasNoPanels}" Margin="0,0,0,12" Spacing="6">
@@ -68,11 +69,11 @@
           </DockPanel>
           <DataGrid Height="220" ItemsSource="{Binding VisibleIntercomTickets}" SelectedItem="{Binding SelectedIntercomTicket}" AutoGenerateColumns="False" IsReadOnly="True">
             <DataGrid.Columns>
-              <DataGridTextColumn Header="№" Binding="{Binding Id}" Width="58" />
-              <DataGridTextColumn Header="Дата" Binding="{Binding Date}" Width="100" />
-              <DataGridTextColumn Header="Под." Binding="{Binding Entrance}" Width="56" />
-              <DataGridTextColumn Header="Неисправность" Binding="{Binding Fault}" Width="*" />
-              <DataGridTextColumn Header="Механик" Binding="{Binding Mechanic}" Width="150" />
+              <DataGridTextColumn Header="№" Binding="{Binding Id}" Width="52" />
+              <DataGridTextColumn Header="Дата" Binding="{Binding Date}" Width="90" />
+              <DataGridTextColumn Header="Под." Binding="{Binding Entrance}" Width="52" />
+              <DataGridTextColumn Header="Неисправность" Binding="{Binding Fault}" Width="*" MinWidth="145" />
+              <DataGridTextColumn Header="Механик" Binding="{Binding Mechanic}" Width="125" />
               <DataGridCheckBoxColumn Header="Выполн." Binding="{Binding Done}" Width="76" />
             </DataGrid.Columns>
           </DataGrid>
@@ -101,5 +102,6 @@
         </StackPanel>
       </HeaderedContentControl>
     </Grid>
-  </StackPanel>
+    </ScrollViewer>
+  </Grid>
 </UserControl>

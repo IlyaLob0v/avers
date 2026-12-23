@@ -8,6 +8,39 @@ namespace Avers.Desktop.Tests;
 
 public class WorkflowEntryTests
 {
+    [AvaloniaFact]
+    public void IntercomAtSmallSize_CanReachAcceptAndReadFault()
+    {
+        using var app = new DesktopApp("sokolova");
+        app.Window.Width = 1000;
+        app.Window.Height = 540;
+        app.Go(AppModule.Domofo);
+        var details = app.Window.GetVisualDescendants().OfType<ScrollViewer>().Single(v => v.Name == "IntercomDetails");
+        var grid = details.GetVisualDescendants().OfType<DataGrid>().Single();
+        Assert.True(grid.Columns.Single(c => Equals(c.Header, "Неисправность")).ActualWidth >= 120);
+        Assert.All(grid.Columns, column => Assert.True(column.ActualWidth >= 50, $"{column.Header} — {column.ActualWidth}"));
+        details.ScrollToEnd();
+        app.Pump();
+        var accept = details.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content, "Принять заявку"));
+        Assert.True(accept.IsEffectivelyVisible);
+        Assert.InRange(accept.TranslatePoint(default, details)!.Value.Y, 0, details.Bounds.Height - accept.Bounds.Height);
+    }
+
+    [AvaloniaFact]
+    public void LawyerAtSmallSize_CourtHistoryLeavesRoomForRowsAndOrder()
+    {
+        using var app = new DesktopApp("lawyer");
+        app.Window.Width = 1000;
+        app.Window.Height = 540;
+        app.Go(AppModule.Legal);
+        app.Vm.LegalScreen.ShowCourtHistory = true;
+        app.Pump();
+        var grid = app.Window.GetVisualDescendants().OfType<DataGrid>()
+            .Single(g => ReferenceEquals(g.ItemsSource, app.Vm.LegalScreen.Debtors));
+        Assert.True(grid.Bounds.Height >= 80, $"Высота списка {grid.Bounds.Height}");
+        Assert.All(grid.Columns, column => Assert.True(column.ActualWidth >= 80, $"{column.Header} — {column.ActualWidth}"));
+    }
+
     [AvaloniaTheory]
     [InlineData("admin", true)]
     [InlineData("orlov", true)]
