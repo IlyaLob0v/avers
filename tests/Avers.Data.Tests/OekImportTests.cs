@@ -38,7 +38,7 @@ public class OekImportTests
         var fractional = OekImport.Apply(db, new(2026, 9, [new("shared", "a", "", "", 150, 150.001m, null)]), "Тест", DateTimeOffset.UtcNow);
         Assert.Equal(0, fractional.Payments);
         Assert.Single(fractional.Mismatches);
-        var valid = OekImport.Apply(db, new(2026, 9, [new("shared", "a", "", "", 150, 150, null)]), "Тест", DateTimeOffset.UtcNow);
+        var valid = OekImport.Apply(db, new(2026, 9, [new("shared", "a", "", "", 150, 150, new DateOnly(2026, 9, 7))]), "Тест", DateTimeOffset.UtcNow);
         Assert.Equal(1, valid.Payments);
     }
 
@@ -58,6 +58,73 @@ public class OekImportTests
     }
 
     private static OekImportRequest August(params OekRow[] rows) => new(2026, 8, [.. rows]);
+
+    [Fact]
+    public void RejectedRows_CannotCreateOrReplaceALink()
+    {
+        using var database = new SqliteDatabase();
+        using var db = database.CreateContext();
+        Seed(db);
+        db.Subscribers.Single(s => s.Account == "1").OekAccount = "known";
+        db.SaveChanges();
+        foreach (var row in new OekRow[]
+        {
+            new("known", "3", "", "", 150, 150, null),
+            new("known", "unknown", "", "", 150, 150, null),
+            new("other", "1", "", "", 150, 150, null),
+            new("other", "3", "", "", 150, -10, null),
+            new("other", "3", "", "", 130, 150, null),
+            new("other", "2", "", "", 150, 150, null)
+        })
+        {
+            var result = OekImport.Apply(db, August(row), "Тест", At);
+            Assert.Equal(0, result.Payments);
+            Assert.Single(result.Mismatches);
+        }
+        var collision = OekImport.Apply(db, August(new OekRow("new", "2", "", "", 150, 150, null),
+            new OekRow("new", "3", "", "", 150, 150, null)), "Тест", At);
+        Assert.Equal(2, collision.Mismatches.Count);
+        using var check = database.CreateContext();
+        Assert.Equal(["known", "", ""], check.Subscribers.OrderBy(s => s.Account).Select(s => s.OekAccount).ToArray());
+        Assert.DoesNotContain(check.Payments, p => p.Source == OekImport.Source);
+    }
+
+    [Fact]
+    public void MissingDate_DoesNotInventPaymentOrBindAccount()
+    {
+        using var database = new SqliteDatabase();
+        using var db = database.CreateContext();
+        Seed(db);
+        var date = new DateOnly(2026, 9, 7);
+        var batch = August(new OekRow("x", "1", "", "", 150, 150, null),
+            new OekRow("y", "3", "", "", 150, 150, date));
+        var result = OekImport.Apply(db, batch, "Тест", At);
+        Assert.Equal(1, result.Payments);
+        Assert.Contains("DATE_PAY", Assert.Single(result.Mismatches).Problem);
+        Assert.Equal(0, OekImport.Apply(db, batch, "Тест", At).Payments);
+        using var check = database.CreateContext();
+        Assert.Equal("", check.Subscribers.Single(s => s.Account == "1").OekAccount);
+        Assert.Equal(date, check.Payments.Single(p => p.Source == OekImport.Source).PaidAt);
+    }
+
+    [Fact]
+    public void ConcurrentBindingChange_DoesNotRedirectAPayment()
+    {
+        using var database = new SqliteDatabase();
+        using (var seed = database.CreateContext()) Seed(seed);
+        using var db = database.CreateContext(new BeforeWrite(() =>
+        {
+            using var other = database.CreateContext();
+            other.Subscribers.Single(s => s.Account == "1").OekAccount = "confirmed";
+            other.SaveChanges();
+        }));
+        var result = OekImport.Apply(db, August(new OekRow("old", "1", "", "", 150, 150, new DateOnly(2026, 8, 7))), "Тест", At);
+        Assert.Equal(0, result.Payments);
+        Assert.Single(result.Mismatches);
+        using var check = database.CreateContext();
+        Assert.Equal("confirmed", check.Subscribers.Single(s => s.Account == "1").OekAccount);
+        Assert.DoesNotContain(check.Payments, p => p.Source == OekImport.Source);
+    }
 
     [Fact]
     public void Payment_GoesToFileMonth_AndOekAccountIsRemembered()
@@ -180,7 +247,7 @@ public class OekImportTests
         {
             using var other = database.CreateContext();
             var s = other.Subscribers.Single(x => x.Account == "1");
-            var (_, error) = Payments.Record(other, s, 2026, 8, 150, new DateOnly(2026, 9, 20), "Касса", null, "Кассир", "Кассир", At);
+            var (_, error) = Payments.RecordAsync(other, s, 2026, 8, 150, new DateOnly(2026, 9, 20), "Касса", null, "Кассир", "Кассир", At).GetAwaiter().GetResult();
             Assert.Null(error);
         });
         using var db = database.CreateContext(cashier);

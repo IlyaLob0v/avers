@@ -11,6 +11,16 @@ public class UserTests
         new("petrova", "Петрова А.А.", role, "АДС", false, disabled, password);
 
     [Fact]
+    public async Task ReaderCannotBeAssignedAccountEditing()
+    {
+        await using var app = new AversApp();
+        using var admin = await app.LoginAsync("admin");
+        var request = NewUser(role: "Reader") with { CanEditAccount = true };
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsJsonAsync("/api/users", request)).StatusCode);
+        Assert.False(await app.WithDbAsync(db => db.Users.AnyAsync(u => u.Login == request.Login)));
+    }
+
+    [Fact]
     public async Task Users_OnlyAdministrator()
     {
         await using var app = new AversApp();

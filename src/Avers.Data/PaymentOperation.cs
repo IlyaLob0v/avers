@@ -1,8 +1,9 @@
 namespace Avers.Data;
 
-/// <summary>Подтверждённая кассовая операция. Хранится и после отмены оплаты, чтобы повтор не создал её заново.</summary>
+/// <summary>Завершённая кассовая операция. Ключ сохраняется и при отмене, и при закрытии без оплаты.</summary>
 public sealed class PaymentOperation
 {
+    public const string ClosedWithoutPayment = "null";
     public Guid Id { get; set; }
     public int UserId { get; set; }
     public int SubscriberId { get; set; }

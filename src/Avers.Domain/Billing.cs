@@ -21,8 +21,11 @@ public static class Billing
     public static decimal Paid(IEnumerable<YearPayment> payments) =>
         payments.Sum(p => p.Amount ?? 0);
 
+    public static decimal Balance(IEnumerable<YearPayment> payments) =>
+        payments.Sum(p => p.Tariff - (p.Amount ?? 0));
+
     public static decimal Debt(IEnumerable<YearPayment> payments) =>
-        Math.Max(0, Charged(payments) - Paid(payments));
+        Math.Max(0, Balance(payments));
 
     public static int UnpaidMonths(IEnumerable<YearPayment> payments) =>
         payments.Count(p => p.Amount is null);

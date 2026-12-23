@@ -23,6 +23,9 @@ public static class OekImport
         }).ToList();
         var accounts = rows.Select(r => r.Account).Where(a => a != "").Distinct().ToArray();
         var oekAccounts = rows.Select(r => r.OekAccount).Where(a => a != "").Distinct().ToArray();
+        var repeatedOek = rows.GroupBy(r => r.OekAccount).Where(g => g.Skip(1).Any()).Select(g => g.Key).ToHashSet();
+        var repeatedLs = rows.Where(r => r.Account != "").GroupBy(r => r.Account)
+            .Where(g => g.Skip(1).Any()).Select(g => g.Key).ToHashSet();
         var subscribers = db.Subscribers.Where(s => accounts.Contains(s.Account) || oekAccounts.Contains(s.OekAccount)).ToList();
         var byAccount = subscribers.ToDictionary(s => s.Account);
         var oekGroups = subscribers.Where(s => s.OekAccount != "").GroupBy(s => s.OekAccount).ToList();
@@ -33,14 +36,13 @@ public static class OekImport
             .ToDictionary(p => p.SubscriberId);
 
         var mismatches = new List<OekMismatch>();
-        var toPay = new List<(OekRow Row, Subscriber Subscriber, YearPayment Month, DateOnly PaidAt)>();
+        var toPay = new List<(OekRow Row, Subscriber Subscriber, YearPayment Month)>();
         var paid = new List<(OekRow Row, Subscriber Subscriber, YearPayment Month, DateOnly PaidAt)>();
         int matched = 0, payments = 0, already = 0;
         var total = 0m;
         foreach (var row in rows)
         {
-            var s = row.Account != "" && byAccount.TryGetValue(row.Account, out var a) ? a
-                : byOek.TryGetValue(row.OekAccount, out var o) ? o : null;
+            var s = row.Account != "" ? byAccount.GetValueOrDefault(row.Account) : byOek.GetValueOrDefault(row.OekAccount);
             void Mismatch(decimal? tariff, string problem) =>
                 mismatches.Add(new OekMismatch(row.OekAccount, row.Account, row.Address, row.Apartment, row.Accrued, tariff, row.Paid, problem));
             if (s is null)
@@ -49,7 +51,17 @@ public static class OekImport
                 continue;
             }
             matched++;
-            s.OekAccount = row.OekAccount;
+            if (row.OekAccount.Length is 0 or > 20 || repeatedOek.Contains(row.OekAccount) || repeatedLs.Contains(row.Account))
+            {
+                Mismatch(null, "отсутствует или некорректен счёт ОЭК либо в месячном файле повторяется счёт");
+                continue;
+            }
+            if ((s.OekAccount != "" && s.OekAccount != row.OekAccount) ||
+                (s.OekAccount == "" && (byOek.ContainsKey(row.OekAccount) || ambiguousOek.Contains(row.OekAccount))))
+            {
+                Mismatch(null, "счёт ОЭК и лицевой счёт Аверса расходятся, привязка и оплата не изменены");
+                continue;
+            }
 
             var month = months.GetValueOrDefault(s.Id);
             if (month is null)
@@ -59,7 +71,10 @@ public static class OekImport
                 continue;
             }
             if (month.Tariff != row.Accrued)
+            {
                 Mismatch(month.Tariff, "начисление расходится");
+                continue;
+            }
             if (row.Paid < 0)
             {
                 Mismatch(month.Tariff, "отрицательная оплата (возврат) требует разбора бухгалтерией");
@@ -70,11 +85,19 @@ public static class OekImport
                 Mismatch(month.Tariff, "сумма оплаты выходит за допустимый размер или содержит доли копейки");
                 continue;
             }
-            if (row.Paid <= 0)
+            if (row.Paid == 0 && (s.OekAccount != "" || month.Amount != null))
                 continue;
+            if (row.Paid > 0 && (row.PaidAt == null || row.PaidAt == DateOnly.MinValue))
+            {
+                Mismatch(month.Tariff, "нет даты оплаты (DATE_PAY), платёж и привязка не записаны");
+                continue;
+            }
             if (month.Source == Source)
             {
-                already++;
+                if (month.Amount == row.Paid && month.PaidAt == row.PaidAt)
+                    already++;
+                else
+                    Mismatch(month.Tariff, "в месяце уже есть другая оплата ОЭК, нужна сверка");
                 continue;
             }
             if (month.Amount is not null)
@@ -82,19 +105,39 @@ public static class OekImport
                 Mismatch(month.Tariff, $"месяц уже оплачен в Аверсе: {month.Amount:0.00} ({month.Source}), оплата ОЭК не загружена");
                 continue;
             }
-            toPay.Add((row, s, month, row.PaidAt ?? new DateOnly(request.Year, request.Month, 1)));
+            toPay.Add((row, s, month));
         }
 
         // Месяцы прочитаны в начале, а кассир мог внести оплату, пока шла загрузка. Поэтому, как в Payments.Record,
         // условие Amount == null — в самом UPDATE: месяц, оплаченный кассиром, уходит в расхождения, а не затирается.
-        db.ChangeTracker.DetectChanges();
-        var writeIds = toPay.Select(p => p.Subscriber.Id)
-            .Concat(subscribers.Where(s => db.Entry(s).Property(x => x.OekAccount).IsModified).Select(s => s.Id))
-            .Distinct().Order().ToArray();
+        var writeIds = toPay.Select(p => p.Subscriber.Id).Distinct().Order().ToArray();
         using var transaction = db.Database.BeginTransaction();
+        // Одновременные загрузки могут предложить один новый номер ОЭК разным лицевым счетам.
+        if (db.Database.IsNpgsql() && toPay.Any(p => p.Subscriber.OekAccount == ""))
+            db.Database.ExecuteSqlRaw("SELECT pg_advisory_xact_lock(72615001)");
         foreach (var id in writeIds) Payments.LockSubscriber(db, id);
-        foreach (var (row, s, month, paidAt) in toPay)
+        var current = db.Subscribers.AsNoTracking().Where(s => writeIds.Contains(s.Id) || oekAccounts.Contains(s.OekAccount))
+            .Select(s => new { s.Id, s.Account, s.OekAccount }).ToDictionary(s => s.Id);
+        var assigned = current.Values.Where(s => s.OekAccount != "").Select(s => s.OekAccount).ToHashSet();
+        foreach (var (row, s, month) in toPay)
         {
+            if (!current.TryGetValue(s.Id, out var card) || card.Account != s.Account || card.OekAccount != s.OekAccount ||
+                (s.OekAccount == "" && assigned.Contains(row.OekAccount)))
+            {
+                mismatches.Add(new OekMismatch(row.OekAccount, row.Account, row.Address, row.Apartment, row.Accrued, month.Tariff, row.Paid,
+                    "привязка счёта изменилась во время загрузки, нужна повторная сверка"));
+                continue;
+            }
+            if (row.Paid == 0)
+            {
+                if (db.Payments.Any(p => p.Id == month.Id && p.Revision == month.Revision && p.Amount == null))
+                    s.OekAccount = row.OekAccount;
+                else
+                    mismatches.Add(new OekMismatch(row.OekAccount, row.Account, row.Address, row.Apartment, row.Accrued, month.Tariff, 0,
+                        "начисление изменено, привязка не сохранена"));
+                continue;
+            }
+            var paidAt = row.PaidAt!.Value;
             var updated = db.Payments
                 .Where(p => p.Id == month.Id && p.Amount == null && p.Revision == month.Revision)
                 .ExecuteUpdate(u => u
@@ -113,6 +156,7 @@ public static class OekImport
                     : $"месяц уже оплачен в Аверсе: {now.Amount:0.00} ({now.Source}), оплата ОЭК не загружена"));
                 continue;
             }
+            s.OekAccount = row.OekAccount;
             db.Subscribers
                 .Where(x => x.Id == s.Id && (x.LastPaymentDate == null || x.LastPaymentDate < paidAt))
                 .ExecuteUpdate(u => u.SetProperty(x => x.LastPaymentDate, paidAt));

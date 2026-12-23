@@ -45,11 +45,22 @@ public partial class App : Application
         Window workspace;
         try
         {
+            // Локальный ярлык уже запустил сервер. Готовим форму параллельно с проверкой связи.
+            var ready = mode.DemoAccounts && mode.Server is { IsLoopback: true } server &&
+                desktop.Args?.Contains("--wait-local-server") == true
+                ? WaitForLocalServerAsync(server)
+                : Task.FromResult(true);
             var demo = mode.Demo
                 ? await Task.Run(() => OpenDemoDatabase(null, DateOnly.FromDateTime(DateTime.Now)))
                 : null;
             if (!loading.IsVisible) return;
             workspace = CreateMainWindow(mode, demo);
+            if (!await ready)
+            {
+                workspace.Close();
+                workspace = ProblemWindow("Учебный сервер не ответил за 90 секунд. Перезапустите Аверс или обратитесь к администратору.");
+            }
+            if (!loading.IsVisible) return;
         }
         catch (Exception exception)
         {
@@ -61,6 +72,27 @@ public partial class App : Application
         desktop.MainWindow = workspace;
         workspace.Show();
         loading.Close();
+    }
+
+    private static async Task<bool> WaitForLocalServerAsync(Uri address)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(90));
+        using var http = new HttpClient(new HttpClientHandler { UseProxy = false, AllowAutoRedirect = false })
+        {
+            BaseAddress = address,
+            Timeout = TimeSpan.FromSeconds(2)
+        };
+        while (!timeout.IsCancellationRequested)
+        {
+            try
+            {
+                using var response = await http.GetAsync("health", timeout.Token).ConfigureAwait(false);
+                if (response.StatusCode == System.Net.HttpStatusCode.OK) return true;
+            }
+            catch (Exception e) when (e is HttpRequestException or OperationCanceledException) { }
+            await Task.Delay(250).ConfigureAwait(false);
+        }
+        return false;
     }
 
     /// <summary>

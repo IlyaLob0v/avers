@@ -22,16 +22,17 @@ public sealed class AversSnapshot
     public List<Mechanic> Mechanics { get; set; } = [];
     public List<Material> Materials { get; set; } = [];
 
-    public static AversSnapshot Load(AversDbContext db, UserRole role)
+    public static async Task<AversSnapshot> LoadAsync(AversDbContext db, UserRole role, CancellationToken ct = default)
     {
         var canSeeTechnical = RoleCatalog.Can(role, AppModule.Anten, out _);
+        var limits = await Settings.PaymentThresholdsAsync(db, ct);
         var snapshot = new AversSnapshot
         {
-            PaymentWarningMonths = Settings.PaymentWarningMonths(db),
-            PaymentConfirmFrom = Settings.PaymentConfirmFrom(db),
-            Organizations = canSeeTechnical ? db.Organizations.AsNoTracking().ToList() : [],
-            Streets = db.Streets.AsNoTracking().OrderBy(x => x.Name).ToList(),
-            Houses = canSeeTechnical ? db.Houses.AsNoTracking().ToList() : db.Houses.AsNoTracking()
+            PaymentWarningMonths = limits.WarningMonths,
+            PaymentConfirmFrom = limits.ConfirmFrom,
+            Organizations = canSeeTechnical ? await db.Organizations.AsNoTracking().ToListAsync(ct) : [],
+            Streets = await db.Streets.AsNoTracking().OrderBy(x => x.Name).ToListAsync(ct),
+            Houses = canSeeTechnical ? await db.Houses.AsNoTracking().ToListAsync(ct) : await db.Houses.AsNoTracking()
                 .Select(h => new House
                 {
                     Id = h.Id,
@@ -42,16 +43,16 @@ public sealed class AversSnapshot
                     PzhreuAccount = h.PzhreuAccount,
                     Apartments = h.Apartments,
                     Entrances = h.Entrances
-                }).ToList(),
-            Schemes = RoleCatalog.Can(role, AppModule.Scheme, out _) ? db.HouseSchemes.AsNoTracking().ToList() : [],
-            Ppr = canSeeTechnical ? db.PprEntries.AsNoTracking().ToList() : [],
-            Intercoms = canSeeTechnical ? db.IntercomPanels.AsNoTracking().ToList() : []
+                }).ToListAsync(ct),
+            Schemes = RoleCatalog.Can(role, AppModule.Scheme, out _) ? await db.HouseSchemes.AsNoTracking().ToListAsync(ct) : [],
+            Ppr = canSeeTechnical ? await db.PprEntries.AsNoTracking().ToListAsync(ct) : [],
+            Intercoms = canSeeTechnical ? await db.IntercomPanels.AsNoTracking().ToListAsync(ct) : []
         };
         // Радиомеханики (телефоны, адреса) и материалы нужны заявкам и словарю; Читателю и юристу — нет.
         if (RoleCatalog.Can(role, AppModule.Disp, out _) || RoleCatalog.Can(role, AppModule.Phonebook, out _))
         {
-            snapshot.Mechanics = db.Mechanics.AsNoTracking().OrderBy(x => x.FullName).ToList();
-            snapshot.Materials = db.Materials.AsNoTracking().ToList();
+            snapshot.Mechanics = await db.Mechanics.AsNoTracking().OrderBy(x => x.FullName).ToListAsync(ct);
+            snapshot.Materials = await db.Materials.AsNoTracking().ToListAsync(ct);
         }
         return snapshot;
     }

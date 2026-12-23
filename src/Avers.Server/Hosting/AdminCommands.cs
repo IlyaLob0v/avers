@@ -19,11 +19,68 @@ public static class AdminCommands
         command = args switch
         {
             ["set-password", var login] => services => SetPasswordAsync(services, login, Console.In),
+            ["finance-user", var login, var role, var name] => services =>
+                CreateFinanceUserAsync(services, login, role, name, Console.In),
+            ["finance-disable", var login] => services => DisableFinanceUserAsync(services, login),
             ["demo-passwords"] => services => DemoPasswordsAsync(services, Console.Out),
             ["map-import", var file] => services => MapImportAsync(services, file, Console.Out),
             _ => null!
         };
         return command is not null;
+    }
+
+    public static async Task<int> CreateFinanceUserAsync(IServiceProvider services, string login, string role,
+        string name, TextReader input)
+    {
+        login = login.Trim();
+        name = name.Trim();
+        if (role is not ("Accountant" or "ChiefAccountant") || login.Length is 0 or > 40 || name.Length is 0 or > 160)
+        {
+            Console.Error.WriteLine("Нужны новый логин, Accountant или ChiefAccountant и имя сотрудника.");
+            return 2;
+        }
+        await using var scope = services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AversDbContext>();
+        if (!await db.Users.AnyAsync(u => u.Role == UserRole.Administrator && !u.IsDisabled) ||
+            await db.Users.AnyAsync(u => u.Login == login))
+        {
+            Console.Error.WriteLine("Сначала создайте администратора. Для бухгалтерии нужен отдельный свободный логин.");
+            return 2;
+        }
+        var password = await input.ReadLineAsync();
+        if (string.IsNullOrWhiteSpace(password) || password.Length < 12)
+        {
+            Console.Error.WriteLine("Введите пароль не короче 12 символов через стандартный ввод.");
+            return 2;
+        }
+        var user = new AppUser
+        {
+            Login = login,
+            DisplayName = name,
+            Role = Enum.Parse<UserRole>(role),
+            Department = "Бухгалтерия",
+            PasswordHash = Password.Hash(password),
+            CanEditAccount = false
+        };
+        db.Users.Add(user);
+        ChangeLog.Add(db, services.GetRequiredService<TimeProvider>().GetUtcNow(), "finance-user",
+            "Новый сотрудник", $"Сотрудник {login}", [RoleCatalog.Title(user.Role)]);
+        await db.SaveChangesAsync();
+        Console.WriteLine($"Создан сотрудник {user.Id}. Назначьте организации в Avers:Finance:Users:{user.Id}.");
+        return 0;
+    }
+
+    public static async Task<int> DisableFinanceUserAsync(IServiceProvider services, string login)
+    {
+        await using var scope = services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AversDbContext>();
+        var user = await db.Users.SingleOrDefaultAsync(u => u.Login == login);
+        if (user?.Role is not (UserRole.Accountant or UserRole.ChiefAccountant)) return 2;
+        user.IsDisabled = true;
+        ChangeLog.Add(db, services.GetRequiredService<TimeProvider>().GetUtcNow(), "finance-disable",
+            "Изменение сотрудника", $"Сотрудник {login}", ["Отключён"]);
+        await db.SaveChangesAsync();
+        return 0;
     }
 
     /// <summary>

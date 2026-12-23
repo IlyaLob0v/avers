@@ -3,6 +3,7 @@ using System.Threading.RateLimiting;
 using Avers.Data;
 using Avers.Server.Auth;
 using Avers.Server.Desktop;
+using Avers.Server.Finance;
 using Avers.Server.Hosting;
 using Avers.Server.Mobile;
 using Avers.Server.Ppr;
@@ -18,6 +19,8 @@ using Microsoft.EntityFrameworkCore;
 var builder = WebApplication.CreateBuilder(args);
 
 builder.AddAversDatabase();
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddScoped<FinanceSession>();
 builder.Services.AddSingleton(TimeProvider.System);
 
 // Ключи, которыми подписаны входы. Без папки они живут в памяти, и после перезапуска сервера все входят заново.
@@ -95,6 +98,7 @@ if (app.Environment.IsDevelopment())
 app.MapHealthChecks("/health").AllowAnonymous();
 app.MapAuth();
 app.MapUsers();
+app.MapFinance();
 app.MapSubscribers();
 app.MapTickets();
 app.MapDesktop();

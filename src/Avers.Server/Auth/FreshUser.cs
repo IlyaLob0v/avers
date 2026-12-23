@@ -25,6 +25,13 @@ public static class FreshUser
             }
             var internetMobile = http.User.FindFirstValue(AversClaims.InternetMobile) == "true";
             var fromInternet = http.Request.Headers.ContainsKey(AuthEndpoints.InternetHeader);
+            if (user.Role is UserRole.Accountant or UserRole.ChiefAccountant &&
+                !http.Request.Path.StartsWithSegments("/api/finance") &&
+                !http.Request.Path.StartsWithSegments("/api/auth"))
+            {
+                http.Response.StatusCode = StatusCodes.Status403Forbidden;
+                return;
+            }
             if ((fromInternet && !internetMobile) || (internetMobile &&
                 (user.Role != UserRole.Reader || !http.Request.Path.StartsWithSegments("/api/mobile") || !HttpMethods.IsGet(http.Request.Method))))
             {

@@ -86,7 +86,7 @@ docs/                документация, ADR
 сама база для этого не нужна):
 
 ```sh
-dotnet ef migrations add <Название> --project src/Avers.Data --output-dir Migrations
+dotnet ef migrations add <Название> --context AversDbContext --project src/Avers.Data --output-dir Migrations
 ```
 
 На PostgreSQL сервер применяет миграции при запуске (настройка `Migrate`, см.

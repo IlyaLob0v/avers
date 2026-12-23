@@ -13,7 +13,10 @@ public sealed partial class AccessViewModel(MainViewModel shell) : ObservableObj
 
     public IReadOnlyList<AccessRow> AccessRows { get; } = RoleCatalog.All.Select(r => AccessRow.From(r.Role, r.Title)).ToList();
 
-    public IReadOnlyList<RoleOption> RoleOptions { get; } = RoleCatalog.All.Select(r => new RoleOption(r.Role, r.Title)).ToList();
+    public IReadOnlyList<RoleOption> RoleOptions { get; } = RoleCatalog.All
+        .Where(r => !RoleCatalog.Can(r.Role, AppModule.Finance, out _)).Select(r => new RoleOption(r.Role, r.Title)).ToList();
+    public bool CanManageEmployee => SelectedEmployee is not { } employee ||
+        !RoleCatalog.Can(employee.User.Role, AppModule.Finance, out _);
 
     [ObservableProperty] private EmployeeRow? _selectedEmployee;
     [ObservableProperty] private string _editUserLogin = "";
@@ -23,6 +26,15 @@ public sealed partial class AccessViewModel(MainViewModel shell) : ObservableObj
     [ObservableProperty] private bool _editUserCanEditAccount;
     [ObservableProperty] private bool _editUserDisabled;
     [ObservableProperty] private string _editUserPassword = "";
+
+    public bool CanGrantAccountEdit => EditUserRole is { } option &&
+        RoleCatalog.Can(option.Role, AppModule.Abon, out var level) && level == RoleCatalog.AccessLevel.View;
+
+    partial void OnEditUserRoleChanged(RoleOption? value)
+    {
+        EditUserCanEditAccount = false;
+        OnPropertyChanged(nameof(CanGrantAccountEdit));
+    }
 
     public string EmployeeCaption => SelectedEmployee is null ? "Новый сотрудник" : $"Сотрудник {SelectedEmployee.User.Login}";
 
@@ -50,11 +62,12 @@ public sealed partial class AccessViewModel(MainViewModel shell) : ObservableObj
         EditUserName = u?.DisplayName ?? "";
         EditUserRole = RoleOptions.FirstOrDefault(r => r.Role == (u?.Role ?? UserRole.Dispatcher));
         EditUserDepartment = u?.Department ?? "";
-        EditUserCanEditAccount = u?.CanEditAccount ?? false;
+        EditUserCanEditAccount = u?.CanEditAccount == true && RoleCatalog.CanEditAccount(u.Role, true);
         EditUserDisabled = u?.IsDisabled ?? false;
         EditUserPassword = "";
         OnPropertyChanged(nameof(EmployeeCaption));
         OnPropertyChanged(nameof(PasswordHint));
+        OnPropertyChanged(nameof(CanManageEmployee));
     }
 
     [RelayCommand]
@@ -68,7 +81,7 @@ public sealed partial class AccessViewModel(MainViewModel shell) : ObservableObj
             shell.Status = "Сотрудников заводит администратор.";
             return;
         }
-        if (EditUserRole is null)
+        if (!CanManageEmployee || EditUserRole is null || !RoleOptions.Contains(EditUserRole))
         {
             shell.Status = "Выберите роль.";
             return;
@@ -80,7 +93,7 @@ public sealed partial class AccessViewModel(MainViewModel shell) : ObservableObj
             DisplayName = EditUserName,
             Role = EditUserRole.Role,
             Department = EditUserDepartment,
-            CanEditAccount = EditUserCanEditAccount,
+            CanEditAccount = EditUserCanEditAccount && RoleCatalog.CanEditAccount(EditUserRole.Role, true),
             IsDisabled = EditUserDisabled
         };
         var passwordChanged = EditUserPassword.Length > 0;
@@ -105,7 +118,7 @@ public sealed class EmployeeRow(AppUser user) : IRowTone
     public string DisplayName => User.DisplayName;
     public string RoleTitle => RoleCatalog.Title(User.Role);
     public string Department => User.Department;
-    public string Account => User.CanEditAccount ? "да" : "";
+    public string Account => RoleCatalog.CanEditAccount(User.Role, User.CanEditAccount) ? "да" : "";
     public string State => User.IsDisabled ? "отключён" : "";
     public RowTone Tone => User.IsDisabled ? RowTone.Off : RowTone.None;
 }
@@ -121,7 +134,8 @@ public sealed class AccessRow
         House = Cell(role, AppModule.Anten),
         Scheme = Cell(role, AppModule.Scheme),
         Legal = Cell(role, AppModule.Legal),
-        Dict = Cell(role, AppModule.Phonebook)
+        Dict = Cell(role, AppModule.Phonebook),
+        Finance = role switch { UserRole.Accountant => "приёмка", UserRole.ChiefAccountant => "закрытие и выгрузка", _ => "нет" }
     };
 
     private static string Cell(UserRole role, AppModule m) =>
@@ -141,4 +155,5 @@ public sealed class AccessRow
     public string Scheme { get; init; } = "";
     public string Legal { get; init; } = "";
     public string Dict { get; init; } = "";
+    public string Finance { get; init; } = "";
 }

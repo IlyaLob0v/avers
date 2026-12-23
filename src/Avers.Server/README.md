@@ -1,5 +1,7 @@
 # Avers.Server
 
+[Пилот бухгалтерии и перенос JACK](../../docs/finance-pilot.md) описывает отдельные права БД, назначение сотрудников и проверку реестров ОЭК.
+
 Сервер приложений «Аверса» (ADR-0003): ASP.NET Core 10, Minimal API, EF Core 10 поверх `Avers.Domain` и `Avers.Data`.
 Рабочая база — PostgreSQL (Npgsql), учебный режим — SQLite с демо-данными Омска.
 DTO для настольного клиента — в `Avers.Contracts`.
@@ -40,7 +42,7 @@ dotnet run --project src/Avers.Server -- --Avers:Database:Provider=Postgres
 
 ```bash
 dotnet tool restore
-dotnet ef migrations add <Название> --project src/Avers.Data --output-dir Migrations
+dotnet ef migrations add <Название> --context AversDbContext --project src/Avers.Data --output-dir Migrations
 ```
 
 `Avers:KeysDirectory` — папка ключей, которыми подписаны входы. Без неё ключи живут в памяти и после перезапуска

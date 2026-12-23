@@ -19,14 +19,14 @@ public static class Payments
     /// Оплаченным месяц считается, когда сумма заполнена, в том числе 0 ₽ — так в текущем коде
     /// (вопрос к бухгалтерии открыт, docs/07-open-questions.md). Возвращает месяц или текст ошибки.
     /// </summary>
-    public static (YearPayment? Payment, string? Error) Record(AversDbContext db, Subscriber subscriber, int year, int? month,
+    public static async Task<(YearPayment? Payment, string? Error)> RecordAsync(AversDbContext db, Subscriber subscriber, int year, int? month,
         decimal? amount, DateOnly paidAt, string? source, string? payerName, string recordedBy, string who, DateTimeOffset at,
-        Action<YearPayment>? recordReceipt = null)
+        Action<YearPayment>? recordReceipt = null, CancellationToken ct = default)
     {
         var months = db.Payments.Where(p => p.SubscriberId == subscriber.Id && p.Year == year);
         var target = month is { } m
-            ? months.FirstOrDefault(p => p.Month == m)
-            : months.Where(p => p.Amount == null).OrderBy(p => p.Month).FirstOrDefault();
+            ? await months.FirstOrDefaultAsync(p => p.Month == m, ct)
+            : await months.Where(p => p.Amount == null).OrderBy(p => p.Month).FirstOrDefaultAsync(ct);
         if (target is null)
             return (null, month is null ? $"Все месяцы {year} уже оплачены." : $"За {month:00}.{year} у абонента нет начисления.");
         if (target.Amount is not null)
@@ -40,34 +40,35 @@ public static class Payments
 
         // Условие Amount == null в самом UPDATE: если два кассира внесут один месяц одновременно,
         // пройдёт только первый.
-        using var transaction = db.Database.BeginTransaction();
-        LockSubscriber(db, subscriber.Id);
-        var updated = db.Payments
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        // Та же блокировка, что в LockSubscriber. Дату обновляем сразу, при конфликте транзакция откатится.
+        await db.Subscribers.Where(s => s.Id == subscriber.Id)
+            .ExecuteUpdateAsync(u => u.SetProperty(s => s.LastPaymentDate,
+                s => s.LastPaymentDate == null || s.LastPaymentDate < paidAt ? paidAt : s.LastPaymentDate), ct);
+        var updated = await db.Payments
             .Where(p => p.Id == target.Id && p.Amount == null && p.Revision == target.Revision)
-            .ExecuteUpdate(u => u
+            .ExecuteUpdateAsync(u => u
                 .SetProperty(p => p.Revision, p => p.Revision + 1)
                 .SetProperty(p => p.Amount, paid)
                 .SetProperty(p => p.PaidAt, paidAt)
                 .SetProperty(p => p.ImportedFromJack, false)
                 .SetProperty(p => p.Source, source)
                 .SetProperty(p => p.RecordedBy, recordedBy)
-                .SetProperty(p => p.PayerName, payerName));
+                .SetProperty(p => p.PayerName, payerName), ct);
         if (updated == 0)
             return (null, $"Месяц {target.Month:00}.{target.Year} уже оплачен.");
 
-        db.Subscribers.Where(s => s.Id == subscriber.Id && (s.LastPaymentDate == null || s.LastPaymentDate < paidAt))
-            .ExecuteUpdate(u => u.SetProperty(s => s.LastPaymentDate, paidAt));
         ChangeLog.Add(db, at, who, $"Оплата за {target.Month:00}.{target.Year}", ChangeLog.Account(subscriber), ChangeLog.Diff(
             ("Сумма", target.Amount, paid),
             ("Дата оплаты", target.PaidAt, paidAt),
             ("Источник", target.Source, source),
             ("Плательщик", target.PayerName, payerName)));
         // ExecuteUpdate идёт мимо отслеживаемых объектов. Чек строим из записанных значений.
-        db.Entry(target).Reload();
-        db.Entry(subscriber).Reload();
+        await db.Entry(target).ReloadAsync(ct);
+        await db.Entry(subscriber).ReloadAsync(ct);
         recordReceipt?.Invoke(target);
-        db.SaveChanges();
-        transaction.Commit();
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
         return (target, null);
     }
 }

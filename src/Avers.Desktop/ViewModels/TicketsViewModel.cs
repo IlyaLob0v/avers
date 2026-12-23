@@ -289,7 +289,10 @@ public sealed partial class TicketsViewModel(MainViewModel shell) : ObservableOb
     partial void OnStatusFilterChanged(TicketOption<TicketStatus> value) => RefreshTickets();
     partial void OnOnlyOpenTicketsChanged(bool value) => RefreshTickets();
     partial void OnOnlyOverdueTicketsChanged(bool value) => RefreshTickets();
-    partial void OnOekDateChanged(DateTime? value) => _ = LoadOekDayAsync();
+    partial void OnOekDateChanged(DateTime? value)
+    {
+        if (!_holdTicketRefresh) _ = LoadOekDayAsync();
+    }
     partial void OnTicketFromChanged(DateTime? value) => RefreshTickets();
     partial void OnTicketToChanged(DateTime? value) => RefreshTickets();
     partial void OnTicketSearchChanged(string value) => RefreshTickets();

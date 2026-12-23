@@ -51,6 +51,8 @@ public static class NavCatalog
             "Планово-предупредительные работы по домам", "План и выполнение по домам", AppModule.Anten, []),
         new(AppModule.Reports, "Отчёты", "Отчёты", Geometry.Parse("M3,3 V21 H22 M7,17 V12 H10 V17 Z M12,17 V8 H15 V17 Z M17,17 V4 H20 V17 Z"),
             "Отчёты в Excel", "Итоги по заявкам, должники", AppModule.Legal, []),
+        new(AppModule.Finance, "Сверка месяца", "Сверка месяца", Geometry.Parse("M4,2 H20 V22 H4 Z M7,6 H17 M7,10 H13 M8,16 L11,19 L17,13"),
+            "Бухгалтерия · сверка реестров ОЭК", "Платежи, расхождения и закрытие периода", AppModule.Finance, []),
         new(AppModule.Phonebook, "Справочники", "Справочники", Geometry.Parse("M12,6 Q7,2 2,4 V19 Q7,17 12,21 Q17,17 22,19 V4 Q17,2 12,6 V21 M5,8 L9,9 M15,9 L19,8"),
             "Улицы, дома, материалы, радиомеханики", "Телефоны и справочники", AppModule.Phonebook, []),
         new(AppModule.Reader, "Просмотр дома", "Просмотр дома", Geometry.Parse("M2,12 Q12,-1 22,12 Q12,25 2,12 Z M12,15 A3,3 0 1 0 12,9 A3,3 0 1 0 12,15"),
@@ -61,9 +63,9 @@ public static class NavCatalog
             "Кто, когда и что поменял: оплаты, договоры, дома, заявки, ППР, сотрудники", "Кто и что поменял", AppModule.Access, []),
     ];
 
-    /// <summary>Видит ли роль модуль. Администратор видит всё.</summary>
+    /// <summary>Административные права сами по себе не дают доступа к бухгалтерии.</summary>
     public static bool IsAvailable(UserRole role, NavEntry entry) =>
-        role == UserRole.Administrator || RoleCatalog.Can(role, entry.AccessModule, out _);
+        role == UserRole.Administrator && entry.Module != AppModule.Finance || RoleCatalog.Can(role, entry.AccessModule, out _);
 
     /// <summary>Кнопка какого модуля подсвечена, пока открыто окно <paramref name="module"/>.</summary>
     public static NavEntry? Owner(AppModule module) =>

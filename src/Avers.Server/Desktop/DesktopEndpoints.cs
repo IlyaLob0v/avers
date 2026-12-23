@@ -1,4 +1,7 @@
 using System.Security.Claims;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 using Avers.Contracts;
 using Avers.Data;
 using Avers.Domain;
@@ -20,8 +23,29 @@ public static class DesktopEndpoints
     }
 
     /// <summary>Справочники без связей, только положенные роли; абонентов и заявок в снимке нет, они грузятся частями.</summary>
-    private static Results<Ok<AversSnapshot>, ForbidHttpResult> Snapshot(ClaimsPrincipal user, AversDbContext db) =>
-        user.Role() is { } role ? TypedResults.Ok(AversSnapshot.Load(db, role)) : TypedResults.Forbid();
+    private static async Task<Results<JsonHttpResult<AversSnapshot>, ForbidHttpResult>> Snapshot(
+        ClaimsPrincipal user, bool? compact, AversDbContext db, CancellationToken ct) =>
+        user.Role() is { } role
+            ? TypedResults.Json(await AversSnapshot.LoadAsync(db, role, ct), compact == true ? CompactSnapshot : null)
+            : TypedResults.Forbid();
+
+    // Только для снимка. Клиент сам связывает дома и восстанавливает пустые поля конструктором House.
+    private static readonly JsonSerializerOptions CompactSnapshot = new(new Microsoft.AspNetCore.Http.Json.JsonOptions().SerializerOptions)
+    {
+        Converters = { new JsonStringEnumConverter() },
+        TypeInfoResolver = new DefaultJsonTypeInfoResolver().WithAddedModifier(info =>
+        {
+            if (info.Type != typeof(House)) return;
+            var empty = new House();
+            foreach (var property in info.Properties)
+            {
+                var initial = property.Get?.Invoke(empty);
+                // Serviced по умолчанию true, поэтому фактическое false обязательно передаём.
+                property.ShouldSerialize = (_, value) => property.Set != null && !Equals(value, initial)
+                    && value is not System.Collections.ICollection { Count: 0 };
+            }
+        })
+    };
 
     private static async Task<Results<NoContent, NotFound, ValidationProblem>> SavePassport(
         int id, HousePassportRequest request, ClaimsPrincipal user, AversDbContext db, TimeProvider time, CancellationToken ct)

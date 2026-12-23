@@ -35,12 +35,13 @@ public sealed partial class ContractsViewModel
         DeleteContractDocumentCommand.NotifyCanExecuteChanged();
     }
 
-    private void RefreshContractDocumentContext()
+    internal void RefreshContractDocumentContext()
     {
         OnPropertyChanged(nameof(CanAddContractDocument));
         AddContractDocumentCommand.NotifyCanExecuteChanged();
         DeleteContractDocumentCommand.NotifyCanExecuteChanged();
-        if (_contractDocumentsUser != Shell.User || _contractDocumentsSubscriberId != Shell.SelectedSubscriber?.Id)
+        var id = Shell.Module == AppModule.Contract ? Shell.SelectedSubscriber?.Id : null;
+        if (_contractDocumentsUser != Shell.User || _contractDocumentsSubscriberId != id)
             _ = RefreshContractDocuments();
     }
 
@@ -49,7 +50,7 @@ public sealed partial class ContractsViewModel
     {
         var version = ++_contractDocumentsVersion;
         var user = _contractDocumentsUser = Shell.User;
-        var subscriberId = _contractDocumentsSubscriberId = Shell.SelectedSubscriber?.Id;
+        var subscriberId = _contractDocumentsSubscriberId = Shell.Module == AppModule.Contract ? Shell.SelectedSubscriber?.Id : null;
         ContractDocuments.Clear();
         SelectedContractDocument = null;
         ContractDocumentsNotice = "Выберите договор в реестре.";

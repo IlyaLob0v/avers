@@ -16,7 +16,7 @@ if ! [[ $tolerance =~ ^[0-9]+$ ]]; then
 fi
 
 dir=/var/backups/avers
-check_db=avers_restore_check
+check_db="avers_restore_check_$$"
 latest=$(find "$dir" -maxdepth 1 -name 'avers-*.dump' -printf '%T@ %p\n' 2>/dev/null | sort -n | tail -1 | cut -d' ' -f2-)
 [ -n "$latest" ] || { echo "ОШИБКА: в $dir нет ни одной копии avers-<дата>.dump"; exit 1; }
 if [ -n "$(find "$latest" -mmin +$((2 * 24 * 60)))" ]; then
@@ -26,9 +26,8 @@ fi
 
 sql() { runuser -u postgres -- psql -X -q -t -A -v ON_ERROR_STOP=1 "$@"; }
 drop() { runuser -u postgres -- dropdb --if-exists "$check_db"; }
-trap drop EXIT
-drop
 runuser -u postgres -- createdb -E UTF8 -T template0 "$check_db"
+trap drop EXIT
 echo "Восстанавливаю $latest во временную базу $check_db…"
 if ! runuser -u postgres -- pg_restore --no-owner --no-privileges --exit-on-error -d "$check_db" < "$latest"; then
     echo "ОШИБКА: копия $latest не восстанавливается"
@@ -49,12 +48,54 @@ for table in Users Streets Houses Subscribers Payments PaymentOperations Tickets
     fi
 done
 
-# Архив после переноса неизменяемый, поэтому для него допустимо только точное совпадение числа операций.
+# Сверяем внутри восстановленной копии. Рабочие месяцы могли измениться после ночного копирования.
+if [[ "$(sql -d avers -c "SELECT to_regclass('\"PaymentYearTotals\"') IS NOT NULL")" == t ]]; then
+    valid=$(sql -d "$check_db" <<'SQL'
+        WITH monthly AS (
+            SELECT "SubscriberId", "Year", sum("Tariff") AS charged, sum(coalesce("Amount", 0)) AS paid,
+                   count(*) FILTER (WHERE "Amount" IS NULL) AS unpaid
+              FROM "Payments" GROUP BY 1, 2
+        )
+        SELECT NOT EXISTS (
+            SELECT FROM monthly m FULL JOIN "PaymentYearTotals" y USING ("SubscriberId", "Year")
+             WHERE coalesce(m.charged, 0) <> coalesce(y."Charged", 0)
+                OR coalesce(m.paid, 0) <> coalesce(y."Paid", 0)
+                OR coalesce(m.unpaid, 0) <> coalesce(y."Unpaid", 0)
+        )')
+    if [[ "$valid" != t ]]; then
+        echo "ОШИБКА: годовые итоги не совпадают с начислениями и оплатами в копии"
+        failed=1
+    fi
+fi
+
+# Архив неизменяемый. Суммы до и после границы переноса сверяем раздельно.
 if [[ "$(sql -d avers -c "SELECT to_regclass('jack_archive.payment_history') IS NOT NULL")" == t ]]; then
-    live=$(sql -d avers -c 'SELECT count(*) FROM jack_archive.payment_history')
+    archive_totals="SELECT period < date '1998-01-01', count(*), sum(amount) FROM jack_archive.payment_history GROUP BY 1 ORDER BY 1"
+    live=$(sql -d avers -c "$archive_totals")
     if [[ "$(sql -d "$check_db" -c "SELECT to_regclass('jack_archive.payment_history') IS NOT NULL")" != t ]] ||
-       [[ "$(sql -d "$check_db" -c 'SELECT count(*) FROM jack_archive.payment_history')" != "$live" ]]; then
-        echo "ОШИБКА: архив платежей JACK отсутствует или неполон в копии"
+       [[ "$(sql -d "$check_db" -c "$archive_totals")" != "$live" ]]; then
+        echo "ОШИБКА: архив JACK отсутствует либо расходятся число или суммы платежей"
+        failed=1
+    fi
+fi
+
+# Книга и решения восстанавливаются вместе. Новые решения после копии допустимы.
+if [[ "$(sql -d avers -c "SELECT to_regclass('finance_inbox.\"Snapshots\"') IS NOT NULL")" == t ]]; then
+    valid=$(sql -d "$check_db" -c '
+        SELECT NOT EXISTS (
+            SELECT 1 FROM finance_inbox."Snapshots" s
+            WHERE upper(encode(sha256(s."Workbook"), 'hex')) <> s."SourceHash"
+               OR upper(encode(sha256(convert_to('oek-v1|' || s."Organization" || '|' || s."Period" || '|' ||
+                   upper(encode(sha256(s."Data"), 'hex')), 'UTF8')), 'hex')) <> s."Hash"
+               OR NOT EXISTS (SELECT FROM finance."Decisions" d WHERE d."SnapshotId" = s."Id" AND d."Action" = 'preview')
+        ) AND NOT EXISTS (
+            SELECT FROM finance."Decisions" GROUP BY "Organization", "Period"
+            HAVING min("Sequence") <> 1 OR max("Sequence") <> count(*)
+        );
+SQL
+    )
+    if [[ "$valid" != t ]]; then
+        echo "ОШИБКА: нарушена целостность финансовых реестров или журнала решений"
         failed=1
     fi
 fi

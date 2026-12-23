@@ -58,6 +58,10 @@ public sealed record SubscriberCard(
     bool IsLegalEntity,
     long CardRevision = 0);
 
+public enum PaymentOutcome { Applied = 1, Changed, NotRecorded }
+
+public sealed record PaymentResolution(Guid OperationId, PaymentOutcome Outcome, PaymentDto? Payment = null);
+
 /// <summary>Месяц лицевого счёта: начислено по тарифу и сколько внесено.</summary>
 public sealed record PaymentDto(
     int Id,

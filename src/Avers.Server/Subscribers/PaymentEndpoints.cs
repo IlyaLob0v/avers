@@ -15,7 +15,7 @@ public static class PaymentEndpoints
     public static PaymentDto ToDto(YearPayment p) =>
         new(p.Id, p.Year, p.Month, p.Tariff, p.Amount, p.PaidAt, p.Source, p.Amount is not null, p.RecordedBy, p.PayerName, p.Revision);
 
-    /// <summary>Вносит оплату за месяц (<see cref="Payments.Record"/>).</summary>
+    /// <summary>Вносит оплату за месяц (<see cref="Payments.RecordAsync"/>).</summary>
     public static async Task<Results<Ok<PaymentDto>, NotFound, ValidationProblem, ProblemHttpResult>> Record(
         int id, RecordPaymentRequest request, ClaimsPrincipal user, AversDbContext db, TimeProvider time, CancellationToken ct)
     {
@@ -48,25 +48,30 @@ public static class PaymentEndpoints
         async Task<PaymentOperation?> FindOperation() => request.OperationId is { } operationId
             ? await db.PaymentOperations.AsNoTracking().SingleOrDefaultAsync(x => x.Id == operationId, ct)
             : null;
-        Results<Ok<PaymentDto>, NotFound, ValidationProblem, ProblemHttpResult> Replay(PaymentOperation operation) =>
-            operation.UserId == userId && operation.SubscriberId == id && operation.Request == requestJson
-                ? TypedResults.Ok(JsonSerializer.Deserialize<PaymentDto>(operation.Receipt)!)
-                : Conflict("Этот идентификатор уже использован для другой операции.");
+        async Task<Results<Ok<PaymentDto>, NotFound, ValidationProblem, ProblemHttpResult>> Replay(PaymentOperation operation)
+        {
+            if (operation.UserId != userId || operation.SubscriberId != id || operation.Request != requestJson)
+                return Conflict("Этот идентификатор уже использован для другой операции.");
+            var receipt = await CurrentReceipt(db, operation, ct);
+            if (receipt is null)
+                return Conflict("Прежняя оплата отменена или изменена. Повторно деньги не записаны. Обновите карточку и сверьте журнал.");
+            return TypedResults.Ok(receipt);
+        }
 
         if (await FindOperation() is { } previous)
-            return Replay(previous);
+            return await Replay(previous);
 
         var subscriber = await db.Subscribers.FirstOrDefaultAsync(s => s.Id == id, ct);
         if (subscriber is null)
             return TypedResults.NotFound();
 
-        var login = user.Identity?.Name;
-        var recordedBy = await db.Users.AsNoTracking().Where(u => u.Login == login)
-            .Select(u => u.DisplayName).FirstOrDefaultAsync(ct) ?? login ?? "";
+        var cashier = await db.Users.AsNoTracking().Where(u => u.Id == userId)
+            .Select(u => new { u.DisplayName, u.Login }).SingleAsync(ct);
         try
         {
-            var (target, error) = Payments.Record(db, subscriber, request.Year, request.Month, request.Amount,
-                request.PaidAt ?? time.Today(), request.Source, request.PayerName, recordedBy, ChangeLog.Who(db, userId), time.GetUtcNow(),
+            var (target, error) = await Payments.RecordAsync(db, subscriber, request.Year, request.Month, request.Amount,
+                request.PaidAt ?? time.Today(), request.Source, request.PayerName, cashier.DisplayName,
+                $"{cashier.DisplayName} ({cashier.Login})", time.GetUtcNow(),
                 request.OperationId is { } operationId ? payment => db.PaymentOperations.Add(new PaymentOperation
                 {
                     Id = operationId,
@@ -74,22 +79,70 @@ public static class PaymentEndpoints
                     SubscriberId = id,
                     Request = requestJson,
                     Receipt = JsonSerializer.Serialize(ToDto(payment))
-                }) : null);
+                }) : null, ct);
             if (target is not null)
                 return TypedResults.Ok(ToDto(target));
-            return await FindOperation() is { } concurrent ? Replay(concurrent) : Conflict(error!);
+            return await FindOperation() is { } concurrent ? await Replay(concurrent) : Conflict(error!);
         }
         catch (DbUpdateException) when (request.OperationId is not null)
         {
             // При повторе с изменённым месяцем уникальный ключ откатывает всю вторую транзакцию.
             if (await FindOperation() is { } concurrent)
-                return Replay(concurrent);
+                return await Replay(concurrent);
             throw;
         }
     }
 
+    private static async Task<PaymentDto?> CurrentReceipt(AversDbContext db, PaymentOperation operation, CancellationToken ct)
+    {
+        var receipt = JsonSerializer.Deserialize<PaymentDto>(operation.Receipt)!;
+        // После отмены строка месяца может содержать уже другой платёж на ту же сумму.
+        return await db.Payments.AsNoTracking().AnyAsync(p => p.Id == receipt.Id && p.SubscriberId == operation.SubscriberId &&
+            p.Revision == receipt.Revision && p.Amount != null && p.Amount == receipt.Amount, ct) ? receipt : null;
+    }
+
+    public static async Task<Results<Ok<PaymentResolution>, NotFound>> Resolve(
+        int id, Guid operationId, ClaimsPrincipal user, AversDbContext db, CancellationToken ct)
+    {
+        var userId = user.AppUserId();
+        if (operationId == Guid.Empty || !await db.Subscribers.AnyAsync(s => s.Id == id, ct))
+            return TypedResults.NotFound();
+
+        Task<PaymentOperation?> Find() => db.PaymentOperations.AsNoTracking().SingleOrDefaultAsync(x => x.Id == operationId, ct);
+        var operation = await Find();
+        if (operation is null)
+        {
+            // Просто «не найдено» опасно: исходный POST ещё может быть в пути.
+            // Один первичный ключ с записью оплаты: проигравшая транзакция откатится целиком.
+            operation = new PaymentOperation
+            {
+                Id = operationId,
+                SubscriberId = id,
+                UserId = userId,
+                Request = PaymentOperation.ClosedWithoutPayment,
+                Receipt = PaymentOperation.ClosedWithoutPayment
+            };
+            db.PaymentOperations.Add(operation);
+            try
+            {
+                await db.SaveChangesAsync(ct);
+            }
+            catch (DbUpdateException)
+            {
+                operation = await Find();
+                if (operation is null) throw;
+            }
+        }
+        if (operation.UserId != userId || operation.SubscriberId != id)
+            return TypedResults.NotFound();
+        if (operation.Request == PaymentOperation.ClosedWithoutPayment)
+            return TypedResults.Ok(new PaymentResolution(operationId, PaymentOutcome.NotRecorded));
+        var receipt = await CurrentReceipt(db, operation, ct);
+        return TypedResults.Ok(new PaymentResolution(operationId, receipt is null ? PaymentOutcome.Changed : PaymentOutcome.Applied, receipt));
+    }
+
     private static ProblemHttpResult Conflict(string detail) =>
-        TypedResults.Problem(detail, statusCode: StatusCodes.Status409Conflict, title: "Оплата не внесена");
+        TypedResults.Problem(detail, statusCode: StatusCodes.Status409Conflict, title: "Оплата не внесена", type: "urn:avers:concurrent-edit");
 
     public static Results<NoContent, ValidationProblem> Cancel(int id, int paymentId, long? revision, ClaimsPrincipal user, AversDbContext db, TimeProvider time)
     {

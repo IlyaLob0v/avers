@@ -26,13 +26,13 @@ public class ConcurrentEditingTests
     [InlineData(-1)]
     [InlineData(0.001)]
     [InlineData(10_000_000_000)]
-    public void InvalidAmount_DoesNotChangePayment(decimal amount)
+    public async Task InvalidAmount_DoesNotChangePayment(decimal amount)
     {
         using var database = new SqliteDatabase();
         using var db = database.CreateContext();
         var id = Seed(db);
         PaymentCancellation.Cancel(db, id, db.Payments.Single().Id, "Админ", At);
-        var result = Payments.Record(db, db.Subscribers.Single(), 2026, 12, amount, Today, null, null, "Кассир", "Кассир", At);
+        var result = await Payments.RecordAsync(db, db.Subscribers.Single(), 2026, 12, amount, Today, null, null, "Кассир", "Кассир", At);
         Assert.Null(result.Payment);
         Assert.NotNull(result.Error);
         db.ChangeTracker.Clear();
@@ -76,7 +76,7 @@ public class ConcurrentEditingTests
     }
 
     [Fact]
-    public void StaleCancellation_CannotEraseReplacementPayment()
+    public async Task StaleCancellation_CannotEraseReplacementPayment()
     {
         using var database = new SqliteDatabase();
         using var stale = database.CreateContext();
@@ -85,7 +85,7 @@ public class ConcurrentEditingTests
         using (var colleague = database.CreateContext())
         {
             Assert.Null(PaymentCancellation.Cancel(colleague, id, old.Id, "Коллега", At));
-            Assert.NotNull(Payments.Record(colleague, colleague.Subscribers.Single(), 2026, 12, 120, Today, null, null, "Кассир", "Кассир", At).Payment);
+            Assert.NotNull((await Payments.RecordAsync(colleague, colleague.Subscribers.Single(), 2026, 12, 120, Today, null, null, "Кассир", "Кассир", At)).Payment);
         }
         Assert.Throws<DbUpdateConcurrencyException>(() => PaymentCancellation.Cancel(stale, id, old.Id, "Админ", At));
         using var check = database.CreateContext();
@@ -94,14 +94,14 @@ public class ConcurrentEditingTests
     }
 
     [Fact]
-    public void StaleTermination_CannotDeletePaidMonth_OrSaveHalfOfContract()
+    public async Task StaleTermination_CannotDeletePaidMonth_OrSaveHalfOfContract()
     {
         using var database = new SqliteDatabase();
         using var stale = database.CreateContext();
         var id = Seed(stale);
         Assert.Null(PaymentCancellation.Cancel(stale, id, stale.Payments.Single().Id, "Админ", At));
         using (var cashier = database.CreateContext())
-            Assert.NotNull(Payments.Record(cashier, cashier.Subscribers.Single(), 2026, 12, 120, Today, null, null, "Кассир", "Кассир", At).Payment);
+            Assert.NotNull((await Payments.RecordAsync(cashier, cashier.Subscribers.Single(), 2026, 12, 120, Today, null, null, "Кассир", "Кассир", At)).Payment);
         Assert.Throws<DbUpdateConcurrencyException>(() => SubscriberContracts.Save(stale, stale.Subscribers.Single(),
             new Subscriber { ContractTerminated = Today }, Today, "Админ", At));
         using var check = database.CreateContext();

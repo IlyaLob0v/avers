@@ -7,6 +7,15 @@
 
 begin;
 
+-- LC_CTYPE=C не переводит русские буквы в нижний регистр.
+-- Явно приводим кириллицу, включая Ё, чтобы не потерять вид заявки и льготу.
+create or replace function pg_temp.avers_lower(value text) returns text
+language sql immutable strict as $$
+    select lower(translate(value,
+        'АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ',
+        'абвгдеёжзийклмнопрстуфхцчшщъыьэюя'))
+$$;
+
 do $$
 begin
     if exists (select from "Subscribers") or exists (select from "Houses") or exists (select from "Payments")
@@ -28,7 +37,7 @@ select p.physicalpersonid
 -- Улицы. Тип улицы дописывается, только если без него названия совпадают («Ленина ул.» и «Ленина пр.»).
 insert into "Streets" ("Id", "Name")
 select s.streetid,
-       case when count(*) over (partition by lower(trim(s.streetname))) > 1
+       case when count(*) over (partition by pg_temp.avers_lower(trim(s.streetname))) > 1
             then trim(s.streetname) || ' ' || coalesce(trim(n.nametype), '')
             else trim(s.streetname) end
   from legacy.streets s
@@ -92,10 +101,10 @@ select p.physicalpersonid, p.buildingid, coalesce(trim(p.inventno), ''), p.physi
   left join lateral (select s.pgru_index, s.pgru_score from legacy.physpers_score s
                       where s.physicalpersonid = p.physicalpersonid
                       order by s.scoredate desc nulls last limit 1) sc on true
-  left join lateral (select lower(trim(s.socialpositionname)) as name from legacy.privroll r
+  left join lateral (select pg_temp.avers_lower(trim(s.socialpositionname)) as name from legacy.privroll r
                        join legacy.social s on s.socialpositionid = r.socialpositionid
                       where r.physicalpersonid = p.physicalpersonid and r.enddate is null
-                        and lower(trim(s.socialpositionname)) in ('юридическое лицо', 'коллективная оплата', 'коллективный усилитель в квартире')
+                        and pg_temp.avers_lower(trim(s.socialpositionname)) in ('юридическое лицо', 'коллективная оплата', 'коллективный усилитель в квартире')
                       order by r.dateofupdate desc nulls last limit 1) bn on true
  where p.physicalpersonid not in (select physicalpersonid from legacy.avers_empty_client);
 
@@ -163,11 +172,11 @@ select d.demandid, d.demandid, d.receivingdate::date, d.receivingdate::time, s."
        coalesce(trim(d.phone), ''), left(coalesce(trim(d.faultdescription), ''), 500),
        left(concat_ws('. ', nullif(trim(d.note), ''), nullif(trim(d.pgrureportnote), ''),
                       case when d.iscanceled = 1 then 'Заявка отменена' end), 500),
-       case when w.worktypename ilike '%антен%' then 0
-            when w.worktypename ilike '%кабел%' then 1
-            when w.worktypename ilike '%усил%' then 2
-            when w.worktypename ilike '%домоф%' then 3
-            when w.worktypename ilike '%провайд%' or w.worktypename ilike '%интернет%' then 4
+       case when pg_temp.avers_lower(w.worktypename) like '%антен%' then 0
+            when pg_temp.avers_lower(w.worktypename) like '%кабел%' then 1
+            when pg_temp.avers_lower(w.worktypename) like '%усил%' then 2
+            when pg_temp.avers_lower(w.worktypename) like '%домоф%' then 3
+            when pg_temp.avers_lower(w.worktypename) like '%провайд%' or pg_temp.avers_lower(w.worktypename) like '%интернет%' then 4
             else 5 end,
        coalesce(m.name, ''), coalesce(trim(d.userid), ''),
        case when d.executiondate is not null or d.iscanceled = 1 then 2 else 0 end,

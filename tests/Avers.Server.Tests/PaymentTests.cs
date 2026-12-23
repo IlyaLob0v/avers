@@ -1,11 +1,67 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using Avers.Contracts;
 
 namespace Avers.Server.Tests;
 
 public class PaymentTests
 {
+    private static async Task<PaymentResolution> Resolve(HttpClient client, Guid id)
+    {
+        using var response = await client.PostAsync($"/api/subscribers/1/payments/{id}/resolve", null);
+        response.EnsureSuccessStatusCode();
+        var result = await response.Content.ReadFromJsonAsync<PaymentResolution>(
+            new JsonSerializerOptions(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } });
+        Assert.Equal(id, result!.OperationId);
+        return result;
+    }
+
+    [Fact]
+    public async Task Resolve_ClosesMissingOperationAndRejectsLateDelivery()
+    {
+        await using var app = new AversApp();
+        using var client = await app.LoginAsync("orlov");
+        using var reader = await app.LoginAsync("novikov");
+        using var other = await app.LoginAsync("admin");
+        const string url = "/api/subscribers/1/payments";
+        var id = Guid.NewGuid();
+        Assert.Equal(HttpStatusCode.Forbidden, (await reader.PostAsync($"{url}/{id}/resolve", null)).StatusCode);
+        var result = await Resolve(client, id);
+        Assert.Equal(PaymentOutcome.NotRecorded, result.Outcome);
+        Assert.Null(result.Payment);
+        Assert.Equal(HttpStatusCode.NotFound, (await other.PostAsync($"{url}/{id}/resolve", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsync($"/api/subscribers/2/payments/{id}/resolve", null)).StatusCode);
+        var month = (await client.GetFromJsonAsync<List<PaymentDto>>(url + "?year=2026"))!.First(p => !p.IsPaid);
+        var late = new RecordPaymentRequest(2026, month.Month, month.Tariff, OperationId: id);
+        Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync(url, late)).StatusCode);
+        Assert.Equal(result, await Resolve(client, id));
+        Assert.False((await client.GetFromJsonAsync<List<PaymentDto>>(url + "?year=2026"))!.Single(p => p.Id == month.Id).IsPaid);
+    }
+
+    [PostgresFact]
+    public async Task Resolve_ConcurrentWithPayment_AgreesWithCommittedMonth()
+    {
+        await using var app = new AversApp();
+        using var client = await app.LoginAsync("orlov");
+        const string url = "/api/subscribers/1/payments";
+        var months = (await client.GetFromJsonAsync<List<PaymentDto>>(url + "?year=2026"))!.Where(p => !p.IsPaid).ToArray();
+        Assert.NotEmpty(months);
+        foreach (var month in months)
+        {
+            var id = Guid.NewGuid();
+            var posting = client.PostAsJsonAsync(url, new RecordPaymentRequest(2026, month.Month, month.Tariff, OperationId: id));
+            var result = await Resolve(client, id);
+            using var response = await posting;
+            var saved = (await client.GetFromJsonAsync<List<PaymentDto>>(url + "?year=2026"))!.Single(p => p.Id == month.Id);
+            Assert.Equal(saved.IsPaid ? HttpStatusCode.OK : HttpStatusCode.Conflict, response.StatusCode);
+            Assert.Equal(saved.IsPaid ? PaymentOutcome.Applied : PaymentOutcome.NotRecorded, result.Outcome);
+            Assert.Equal(saved.IsPaid ? saved : null, result.Payment);
+            Assert.Equal(result, await Resolve(client, id));
+        }
+    }
+
     [Fact]
     public async Task Record_ReplaysCommittedOperationWithoutPayingAnotherMonth()
     {
@@ -27,6 +83,31 @@ public class PaymentTests
         var after = (await client.GetFromJsonAsync<List<PaymentDto>>(url + "?year=2026"))!;
         Assert.Equal(before.Count(p => p.IsPaid) + 1, after.Count(p => p.IsPaid));
         Assert.False(after.Single(p => p.Month == months[1].Month).IsPaid);
+    }
+
+    [Fact]
+    public async Task RetryAfterCancellation_DoesNotConfirmOrRecreateVoidedPayment()
+    {
+        await using var app = new AversApp();
+        using var client = await app.LoginAsync("admin");
+        const string url = "/api/subscribers/1/payments";
+        var before = (await client.GetFromJsonAsync<List<PaymentDto>>(url + "?year=2026"))!;
+        var month = before.First(p => !p.IsPaid);
+        var request = new RecordPaymentRequest(2026, month.Month, month.Tariff, OperationId: Guid.NewGuid());
+        var first = await client.PostAsJsonAsync(url, request);
+        first.EnsureSuccessStatusCode();
+        var receipt = (await first.Content.ReadFromJsonAsync<PaymentDto>())!;
+        Assert.Equal(receipt, (await Resolve(client, request.OperationId!.Value)).Payment);
+        (await client.DeleteAsync($"{url}/{receipt.Id}?revision={receipt.Revision}")).EnsureSuccessStatusCode();
+        Assert.Equal(PaymentOutcome.Changed, (await Resolve(client, request.OperationId.Value)).Outcome);
+        var retry = await client.PostAsJsonAsync(url, request);
+        Assert.Equal(HttpStatusCode.Conflict, retry.StatusCode);
+        Assert.False((await client.GetFromJsonAsync<List<PaymentDto>>(url + "?year=2026"))!.Single(p => p.Id == receipt.Id).IsPaid);
+        var replacement = await client.PostAsJsonAsync(url, request with { OperationId = Guid.NewGuid() });
+        replacement.EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync(url, request)).StatusCode);
+        Assert.Equal(before.Count(p => p.IsPaid) + 1,
+            (await client.GetFromJsonAsync<List<PaymentDto>>(url + "?year=2026"))!.Count(p => p.IsPaid));
     }
 
     [Fact]

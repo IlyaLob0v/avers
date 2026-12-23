@@ -12,6 +12,7 @@ public interface IAversStore
 {
     /// <summary>Общая база на сервере: логин вводят руками, списка пользователей нет.</summary>
     bool IsShared { get; }
+    PaymentJournal? PaymentJournal => null;
 
     /// <summary>Подпись на экране входа: где лежат данные.</summary>
     string Title { get; }
@@ -29,8 +30,11 @@ public interface IAversStore
 
     Task<AversSnapshot> LoadAsync(AppUser user);
 
-    /// <summary>Список квартир; оплаты, дела и квитанции — только выбранного абонента.</summary>
-    Task<List<Subscriber>> LoadHouseAsync(House house, int? subscriberId = null);
+    /// <summary>Список квартир, оплаты и квитанции выбранного абонента.</summary>
+    Task<HouseSubscribers> LoadHouseDataAsync(int houseId, int? subscriberId, bool afterPayment);
+
+    async Task<List<Subscriber>> LoadHouseAsync(House house, int? subscriberId = null) =>
+        (await LoadHouseDataAsync(house.Id, subscriberId, false)).Link(house);
 
     Task<List<SubscriberMatch>> FindSubscribersAsync(SearchMode mode, string query, string street, string house, string apartment, string section);
 

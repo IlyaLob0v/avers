@@ -61,6 +61,7 @@ public sealed class AversDbContext : DbContext
 
     protected override void OnModelCreating(ModelBuilder model)
     {
+        Finance.FinanceDecision.Configure(model);
         model.HasDbFunction(typeof(SubscriberSearch).GetMethod(nameof(SubscriberSearch.PhoneDigits))!)
             .HasName("avers_phone_digits").IsNullable(false);
         model.Entity<Organization>(e =>
