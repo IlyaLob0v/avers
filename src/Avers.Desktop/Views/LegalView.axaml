@@ -17,7 +17,7 @@
       <WrapPanel Orientation="Horizontal">
         <TextBlock Classes="legend" Margin="0,0,8,0" Text="Калькулятор обратного отсчёта" VerticalAlignment="Center" />
         <ComboBox Classes="cell" Width="250" ItemsSource="{Binding LegalStages}" SelectedItem="{Binding LegalStage}" DisplayMemberBinding="{Binding Title, x:DataType=d:LegalStage}" />
-        <TextBlock Classes="label" Margin="8,0,0,0" VerticalAlignment="Center" Text="Дата исходного события" />
+        <TextBlock Classes="label" Margin="8,0,6,0" VerticalAlignment="Center" Text="Дата исходного события" />
         <CalendarDatePicker Width="110" SelectedDate="{Binding LegalStart}" />
         <TextBlock Margin="8,0,0,0" VerticalAlignment="Center" FontWeight="Medium" Text="{Binding LegalRemaining}" />
       </WrapPanel>
@@ -34,7 +34,6 @@
     </WrapPanel>
     <Border DockPanel.Dock="Top" Classes="card" Padding="10,4,10,6">
       <StackPanel>
-      <CheckBox Content="Все судебные дела, включая погашенные" IsChecked="{Binding ShowCourtHistory}" Margin="0,0,0,6" />
       <WrapPanel>
         <StackPanel Margin="0,0,10,0">
           <TextBlock Classes="hint" Text="Долг от, ₽" />
@@ -56,8 +55,10 @@
           <TextBlock Classes="hint" Text="Клиенты" />
           <ComboBox Classes="cell" Width="110" ItemsSource="{Binding ClientFilters}" SelectedItem="{Binding ClientFilter}" />
         </StackPanel>
+        <CheckBox Content="Все дела, включая погашенные" IsChecked="{Binding ShowCourtHistory}"
+                  VerticalAlignment="Bottom" Margin="8,0,0,0" ToolTip.Tip="Все судебные дела, включая погашенные" />
       </WrapPanel>
-      <TextBlock Classes="hint" TextWrapping="Wrap" IsVisible="{Binding ShowCourtHistory}" Text="Здесь все абоненты с судебными делами независимо от долга и даты оплаты. Указанные фильтры суммы, месяцев и адреса продолжают действовать. Все дела выбранного абонента доступны в его карточке документов." />
+      <TextBlock Classes="hint" TextWrapping="Wrap" IsVisible="{Binding ShowCourtHistory}" Text="Включены погашенные дела. Фильтры действуют. Все дела абонента доступны в карточке документов." />
       </StackPanel>
     </Border>
     <HeaderedContentControl Classes="group" Padding="0">
@@ -70,7 +71,7 @@
               <TextBlock Classes="hint" VerticalAlignment="Center" Text="задолженность 450 ₽ и более" />
             </WrapPanel>
             <WrapPanel Orientation="Horizontal">
-              <Border Classes="swatch warn" />
+              <Border Classes="swatch warn" Margin="10,0,4,0" />
               <TextBlock Classes="hint" VerticalAlignment="Center" Text="последняя оплата 3 года и более назад" />
             </WrapPanel>
           </WrapPanel>
@@ -100,7 +101,7 @@
             </DataGridTemplateColumn.CellTemplate>
           </DataGridTemplateColumn>
           <DataGridTextColumn Header="Давность старшего долга" Binding="{Binding Limitation}" Width="210" />
-          <DataGridTextColumn Header="Судебный приказ" Binding="{Binding Case}" Width="*" />
+          <DataGridTextColumn Header="Судебный приказ" Binding="{Binding Case}" Width="240" />
         </DataGrid.Columns>
       </DataGrid>
     </HeaderedContentControl>

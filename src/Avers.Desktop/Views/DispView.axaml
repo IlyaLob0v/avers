@@ -30,22 +30,23 @@
   </UserControl.Styles>
 
   <Grid RowDefinitions="Auto,Auto,Auto,*" Margin="16,0,16,12">
-    <WrapPanel Margin="0,0,0,8">
+    <WrapPanel Margin="0,0,0,8" IsVisible="{Binding !IsNewTicketOpen}">
       <Button Classes="primary" Content="Новая заявка" Command="{Binding ShowNewTicketCommand}" IsVisible="{Binding CanAcceptTickets}" />
       <Button Content="Открыть заявку" Command="{Binding OpenTicketCommand}" />
       <Button Content="Паспорт дома" Command="{Binding OpenTicketHouseCommand}" />
       <Button Content="Печать наряд-заказа" Command="{Binding PrintWorkOrderCommand}" />
     </WrapPanel>
 
-    <Border Grid.Row="1" Classes="card" Margin="0,0,0,8" IsVisible="{Binding IsNewTicketOpen}">
-      <ScrollViewer MaxHeight="300">
-        <StackPanel Spacing="6">
-          <TextBlock Classes="h2" Text="Новая заявка" />
-          <WrapPanel>
-            <Button Classes="primary" Content="Принять заявку" Command="{Binding AcceptTicketCommand}" />
-            <Button Content="Проверить открытые заявки" Command="{Binding CheckRepeatCallCommand}" />
-            <Button Content="Отмена" Command="{Binding CancelNewTicketCommand}" />
-          </WrapPanel>
+    <Border x:Name="NewTicketPanel" Grid.Row="1" Classes="card" Margin="0,0,0,8" IsVisible="{Binding IsNewTicketOpen}">
+      <DockPanel>
+        <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+          <TextBlock Classes="h2" Text="Новая заявка" VerticalAlignment="Center" Margin="0,0,16,0" />
+          <Button Classes="primary" Content="Принять заявку" Command="{Binding AcceptTicketCommand}" />
+          <Button Content="Проверить открытые заявки" Command="{Binding CheckRepeatCallCommand}" />
+          <Button Content="Отмена" Command="{Binding CancelNewTicketCommand}" />
+        </WrapPanel>
+        <ScrollViewer x:Name="NewTicketFields" AllowAutoHide="False">
+        <StackPanel Spacing="6" Margin="0,0,6,0">
           <Border Classes="warn" IsVisible="{Binding HasNewTicketHouseFault}"><TextBlock Text="{Binding NewTicketHouseFaultText}" TextWrapping="Wrap" /></Border>
           <Grid ColumnDefinitions="3*,100,128,90,160">
             <StackPanel Classes="f">
@@ -76,7 +77,7 @@
             </StackPanel>
           </Grid>
           <TextBlock Classes="hint" Text="{Binding NewTicketDueText}" TextWrapping="Wrap" />
-          <TextBlock Classes="hint" Text="{Binding RepeatCallStatus}" TextWrapping="Wrap" />
+          <TextBlock x:Name="RepeatStatus" Classes="hint" Text="{Binding RepeatCallStatus}" TextWrapping="Wrap" />
           <ItemsControl ItemsSource="{Binding RepeatCallTickets}">
             <ItemsControl.ItemTemplate>
               <DataTemplate x:DataType="d:WorkTicket">
@@ -102,11 +103,13 @@
             </StackPanel>
           </Expander>
         </StackPanel>
-      </ScrollViewer>
+        </ScrollViewer>
+      </DockPanel>
     </Border>
 
-    <StackPanel Grid.Row="2" Spacing="6" Margin="0,0,0,8">
-      <Border Classes="card" Padding="10,6">
+    <ScrollViewer Grid.Row="2" x:Name="JournalFilters" Margin="0,0,0,8" IsVisible="{Binding !IsNewTicketOpen}">
+    <StackPanel Spacing="4">
+      <Border Classes="card" Margin="0" Padding="10,6">
         <StackPanel>
           <WrapPanel>
             <StackPanel Classes="f"><TextBlock Text="Где искать" /><ComboBox Classes="cell" Width="155" ItemsSource="{Binding TicketScopes}" SelectedItem="{Binding ScopeFilter}" /></StackPanel>
@@ -139,7 +142,7 @@
           </WrapPanel>
         </StackPanel>
       </Border>
-      <Expander Header="Сводка по месяцам и выгрузка для ОЭК">
+      <Expander x:Name="OekSummary" Header="Сводка по месяцам и выгрузка для ОЭК">
         <StackPanel Spacing="8">
           <WrapPanel>
             <ComboBox Classes="cell" Width="84" ItemsSource="{Binding TicketYears}" SelectedItem="{Binding TicketYear}" Margin="0,0,12,0" />
@@ -164,13 +167,14 @@
         </StackPanel>
       </Expander>
     </StackPanel>
+    </ScrollViewer>
 
     <Grid Grid.Row="3" RowDefinitions="Auto,*">
-      <StackPanel Margin="0,0,0,6">
+      <WrapPanel Margin="0,0,0,6">
         <TextBlock Text="Журнал заявок" FontWeight="SemiBold" />
-        <TextBlock Classes="hint" Text="{Binding TicketCountText}" />
-        <TextBlock Classes="hint" Text="{Binding TicketPeriodText}" />
-      </StackPanel>
+        <TextBlock Classes="hint" Margin="12,0,0,0" Text="{Binding TicketCountText}" />
+        <TextBlock Classes="hint" Margin="12,0,0,0" Text="{Binding TicketPeriodText}" />
+      </WrapPanel>
       <DataGrid x:Name="TicketJournal" Grid.Row="1" MinHeight="100" ctl:GridTone.Enabled="True" ctl:GridTone.Selector="{Binding TicketTone}"
                 ItemsSource="{Binding Tickets}" SelectedItem="{Binding JournalSelectedTicket}" AutoGenerateColumns="False" IsReadOnly="True"
                 DoubleTapped="OnTicketDoubleTapped" AutomationProperties.Name="Журнал заявок">
@@ -184,7 +188,7 @@
           <DataGridTextColumn Header="Под." Binding="{Binding Section}" Width="50" />
           <DataGridTextColumn Header="Кв." Binding="{Binding Apartment}" Width="50" />
           <DataGridTextColumn Header="ФИО" Binding="{Binding Subscriber.ShortName}" Width="120" />
-          <DataGridTextColumn Header="Неисправность" Binding="{Binding Fault}" Width="*" MinWidth="160" />
+          <DataGridTextColumn Header="Неисправность" Binding="{Binding Fault}" Width="*" MinWidth="110" />
           <DataGridTextColumn Header="Ответственный" Binding="{Binding Mechanic}" Width="140" />
           <DataGridTextColumn Header="Состояние" Binding="{Binding StatusDescription}" Width="100" />
         </DataGrid.Columns>
