@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.VisualTree;
@@ -9,6 +10,50 @@ namespace Avers.Desktop.Tests;
 public class TicketScreenTests
 {
     private static readonly DateOnly Today = Avers.Data.DemoSeeder.WorkDate;
+
+    [AvaloniaTheory]
+    [InlineData(1000, 540)]
+    [InlineData(1093, 570)]
+    [InlineData(1366, 720)]
+    public void NewTicket_ScrollKeepsActionsAndJournalVisible(int width, int height)
+    {
+        using var app = new DesktopApp("sokolova");
+        app.Window.Width = width;
+        app.Window.Height = height;
+        app.Go(AppModule.Disp);
+        Assert.Equal(height, app.Window.ClientSize.Height);
+        var screen = app.Vm.TicketsScreen;
+        var nodes = app.Window.GetVisualDescendants().ToArray();
+        var journal = nodes.OfType<DataGrid>().Single(g => g.Name == "TicketJournal");
+        var fields = nodes.OfType<ScrollViewer>().Single(v => v.Name == "NewTicketFields");
+        var accept = nodes.OfType<Button>().Single(b => b.Command == screen.AcceptTicketCommand);
+        var filter = nodes.OfType<ComboBox>().Single(b => ReferenceEquals(b.ItemsSource, screen.TicketScopes));
+        var scope = screen.ScopeFilter;
+        screen.ShowNewTicketCommand.Execute(null);
+        app.Pump();
+        var top = accept.TranslatePoint(default, app.Window);
+        fields.ScrollToEnd();
+        app.Pump();
+        Assert.True(accept.IsEffectivelyVisible);
+        Assert.False(filter.IsEffectivelyVisible);
+        Assert.Equal(top, accept.TranslatePoint(default, app.Window));
+        Assert.True(journal.Bounds.Height >= 100);
+        var bottom = journal.TranslatePoint(new Point(0, journal.Bounds.Height), app.Window);
+        Assert.InRange(bottom!.Value.Y, 0, height - 20);
+        screen.CancelNewTicketCommand.Execute(null);
+        app.Pump();
+        Assert.True(filter.IsEffectivelyVisible);
+        Assert.Equal(scope, screen.ScopeFilter);
+        Assert.False(accept.IsEffectivelyVisible);
+        var summary = nodes.OfType<Expander>().Single(e => e.Name == "OekSummary");
+        summary.IsExpanded = true;
+        app.Pump();
+        var filters = nodes.OfType<ScrollViewer>().Single(v => v.Name == "JournalFilters");
+        filters.ScrollToEnd();
+        app.Pump();
+        Assert.InRange(journal.TranslatePoint(new Point(0, journal.Bounds.Height), app.Window)!.Value.Y, 0, height - 20);
+        Assert.True(journal.Bounds.Height >= 100);
+    }
 
     [AvaloniaFact]
     public async Task NewTicket_EmptyDescription_DoesNotCreatePlaceholderTicket()
@@ -219,6 +264,8 @@ public class TicketScreenTests
     public async Task RepeatCall_ShowsOpenHouseTickets_AndOpensExistingTicket()
     {
         using var app = new DesktopApp("sokolova");
+        app.Window.Width = 1000;
+        app.Window.Height = 540;
         app.Go(AppModule.Disp);
         var screen = app.Vm.TicketsScreen;
         screen.ShowNewTicketCommand.Execute(null);
@@ -229,6 +276,10 @@ public class TicketScreenTests
 
         await screen.CheckRepeatCallCommand.ExecuteAsync(null);
 
+        app.Pump();
+        var fields = app.Window.GetVisualDescendants().OfType<ScrollViewer>().Single(v => v.Name == "NewTicketFields");
+        var status = fields.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Name == "RepeatStatus");
+        Assert.InRange(status.TranslatePoint(default, fields)!.Value.Y, 0, fields.Bounds.Height - status.Bounds.Height);
         Assert.NotEmpty(screen.RepeatCallTickets);
         Assert.All(screen.RepeatCallTickets, t =>
         {
