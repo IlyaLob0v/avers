@@ -63,6 +63,8 @@ select subscriber_id, period, id, issue from (
     end as issue
     from monthly m full join ledger.archive_check a using (subscriber_id, period)
     where m.cutover is null or period is null or period >= m.cutover or m.paid_at >= m.cutover or a.in_scope
+       -- Без даты поступления нельзя считать оплату старого месяца частью начального остатка.
+       or (not m.archived and m.amount is not null and m.paid_at is null)
 ) q where issue is not null
 union all
 select h.subscriber_id, h.first_period, null, case
