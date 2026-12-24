@@ -112,6 +112,8 @@ jobs:
           global-json-file: global.json
       - name: Server tests on PostgreSQL
         run: dotnet test tests/Avers.Server.Tests -c Release
+      - name: JACK ledger cutover on PostgreSQL
+        run: dotnet test tests/Avers.Data.Tests -c Release --filter FullyQualifiedName~LedgerTransferTests
       - name: Restore a valid dump and reject corrupted totals and workbook
         env:
           PG_CONTAINER: ${{ job.services.postgres.id }}

@@ -40,7 +40,8 @@ public sealed class LedgerTransferTests
             await Script("transfer/test/legacy-sample.sql");
             await Sql("""
                 insert into legacy.abn_pay (payid,paytypeid,physicalpersonid,payfordate,paydate,summpay,username,conntypeid)
-                values (999,1,1001,'1993-03-01','1993-03-11',27000,'test',1);
+                values (999,1,1001,'1993-03-01','1993-03-11',27000,'test',1),
+                       (1000,1,1002,'2026-01-01','2026-02-02',25.25,'test',1);
                 """);
             await Script("transfer/transfer.sql");
             await Script("ledger/01-schema.sql");
@@ -63,7 +64,17 @@ public sealed class LedgerTransferTests
                 insert into ledger.historical_approval values (1001,2,42000.01,'1998-01-01',7,3,'Акт 1','Бухгалтер');
                 """);
             await Assert.ThrowsAsync<PostgresException>(() => Script("ledger/03-shadow.sql"));
-            await Sql("update ledger.historical_approval set original_total=42000");
+            await Sql("""
+                update ledger.historical_approval set original_total=42000;
+                insert into public."Payments" ("SubscriberId","Year","Month","Tariff","Amount","ImportedFromJack")
+                values (1002,2025,12,100,1.01,false);
+                """);
+            // Оплата старого месяца могла поступить как до среза, так и после.
+            var undated = await Assert.ThrowsAsync<PostgresException>(() => Script("ledger/03-shadow.sql"));
+            Assert.Contains("ledger.exceptions", undated.MessageText);
+            await Sql("""
+                update public."Payments" set "PaidAt"='2026-02-01' where "SubscriberId"=1002 and "Year"=2025;
+                """);
             await Script("ledger/03-shadow.sql");
             await Assert.ThrowsAsync<PostgresException>(() => Sql("delete from ledger.historical_approval"));
             await Assert.ThrowsAsync<PostgresException>(() => Script("ledger/03-shadow.sql"));
@@ -71,7 +82,8 @@ public sealed class LedgerTransferTests
             await using var db = Ledger();
             var book = new LedgerBook(db);
             Assert.Equal(new Balance(1507, 3, 300, 0, 0, 0), book.Read("a"));
-            Assert.Equal(new Balance(90, 4, 0, 0, 0, 0), book.Read("b"));
+            // Из январских платежей зачисление до среза уже в остатках. Второе и оплата в день среза идут отдельно.
+            Assert.Equal(new Balance(90, 30.26m, 26.26m, 0, 0, 0), book.Read("b"));
             Assert.Equal(new Balance(150, 20, 20, 0, 0, 0), book.Read("c"));
             Assert.Equal(4, db.Set<LedgerEvent>().Count(e => e.AccountId == "a" && e.Kind == LedgerKind.Payment));
             var charge = db.Set<LedgerEvent>().Single(e => e.AccountId == "c" && e.Kind == LedgerKind.Charge && e.Amount > 0);
