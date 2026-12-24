@@ -446,6 +446,39 @@ function houseListPage(response) {
   return page;
 }
 
+test('Сохранённый город ищет адрес без входа и запросов служебных данных', async () => {
+  let requests = 0;
+  const page = houseListPage(() => { requests++; throw Error('Нет сети'); });
+  const buildings = new Blob([JSON.stringify({ type: 'FeatureCollection', features: [building('улица Мира, 7')] })]);
+  Object.assign(page.context, { Response, navigator: {}, cityPackage: async () => ({ buildings, savedAt: 1 }) });
+  await vm.runInContext('openMap(null, true)', page.context);
+  await page.load();
+  page.search('Мира 7');
+  assert.equal(page.buttons().length, 1);
+  assert.equal(requests, 0);
+  assert.equal(page.context.$('houses-open').hidden, true);
+  assert.equal(page.context.$('map-save').hidden, true);
+  assert.match(page.context.$('map-catalog').textContent, /на устройстве/);
+});
+
+test('Кэш оболочки содержит все шрифты и скрипты, не перехватывает API и операции записи', async () => {
+  const dir = path.join(__dirname, '../src/Avers.Server/wwwroot/m');
+  const events = {}, scope = 'https://example.test/m/';
+  const context = vm.createContext({ URL, Request, self: { registration: { scope },
+    addEventListener(name, handler) { events[name] = handler; } } });
+  vm.runInContext(fs.readFileSync(path.join(dir, 'sw.js'), 'utf8'), context);
+  const paths = vm.runInContext('[...files]', context).map(url => new URL(url).pathname);
+  for (const file of paths) {
+    assert.ok(file.startsWith('/m/'));
+    assert.ok(fs.existsSync(path.join(dir, file.slice(3) || 'index.html')), file);
+  }
+  for (const file of fs.readdirSync(path.join(dir, 'map/fonts'), { recursive: true }).filter(x => x.endsWith('.pbf')))
+    assert.ok(paths.includes('/m/map/fonts/' + file.replaceAll('\\', '/')));
+  for (const [url, method] of [['/api/mobile/map/houses', 'GET'], ['/api/mobile/map/tiles', 'GET'],
+    ['/api/auth/login', 'POST'], ['/m/', 'POST'], ['/m/private', 'GET'], ['https://other.test/m/', 'GET']])
+    events.fetch({ request: new Request(new URL(url, scope), { method }), respondWith() { assert.fail(url); } });
+});
+
 test('Поздний ответ карточки не смешивает сведения двух домов', async () => {
   const replies = [];
   const page = houseListPage(() => new Promise(resolve => replies.push(resolve)));

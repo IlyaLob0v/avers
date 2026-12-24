@@ -45,6 +45,8 @@
   .map-search-panel { padding: 10px; background: #fff; border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 1px 4px rgba(0,0,0,.2); }
   .map-search-panel label { margin: 0 0 6px; font-weight: 600; color: var(--navy); }
   .map-search-panel p { margin: 6px 0 0; color: #555; font-size: 12px; }
+  #map-save { display: block; padding: 6px 0; color: var(--blue); background: none; border: 0; font: inherit; font-size: 14px; }
+  #map-save:disabled { color: #555; }
   .map-bar ul { list-style: none; margin: 4px 0 0; padding: 4px; background: #fff; border: 1px solid var(--line); border-radius: 3px; max-height: 40vh; overflow: auto; }
   .map-bar li button { width: 100%; text-align: left; padding: 8px; font: inherit; font-size: 15px; background: none; border: 0; border-bottom: 1px solid var(--face); }
   .map-bar li.muted { padding: 6px 8px; }
@@ -66,6 +68,7 @@
     <input id="pass" type="password" autocomplete="current-password" required>
     <button class="primary">Войти</button>
     <div class="error" id="login-error"></div>
+    <button class="scheme" id="saved-city" type="button" hidden>Открыть карту без входа</button>
   </form>
 
   <div id="search" hidden>
@@ -89,6 +92,8 @@
       <label for="map-search">Найти адрес в Омске</label>
       <input id="map-search" type="search" aria-label="Поиск адреса на карте" aria-controls="map-results" aria-describedby="map-catalog" aria-expanded="false" placeholder="Улица и дом, например «Ленина 12»" autocomplete="off">
       <p id="map-catalog" role="status">Поиск по адресам города</p>
+      <button id="map-save" hidden>Скачать карту для работы без сети</button>
+      <p id="map-saved" role="status" hidden></p>
     </div>
     <ul id="map-results" aria-label="Найденные адреса" hidden></ul>
     <button id="map-missing" hidden></button>
@@ -126,18 +131,37 @@ function show(id) {
 
 // Карта загружается при первом открытии. Адрес …/m/#map=12 (так её открывает программа Аверс) — сразу дом 12 на карте.
 let fromMap = false;
-async function showMap(houseId) {
+async function showMap(houseId, cityOnly = false) {
   fromMap = true;
   if (!window.openMap) await new Promise((resolve, reject) => document.head.append(Object.assign(document.createElement("script"),
     { src: "map/map.js?v=" + encodeURIComponent(new URLSearchParams(location.search).get("v") || "city-addresses"), onload: resolve, onerror: () => reject(new Error("Не удалось загрузить карту с сервера.")) })));
-  await openMap(houseId);
+  if (token || cityOnly) await openMap(houseId, cityOnly);
+}
+$("saved-city").onclick = () => showMap(null, true).catch(err => alert(err.message));
+// Один объект IndexedDB — прерванное обновление сохраняет предыдущую пару файлов.
+async function cityPackage(value) {
+  const db = await new Promise((resolve, reject) => {
+    const request = indexedDB.open("avers-city", 1);
+    request.onupgradeneeded = () => request.result.createObjectStore("maps");
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+  try {
+    return await new Promise((resolve, reject) => {
+      const tx = db.transaction("maps", value ? "readwrite" : "readonly");
+      const store = tx.objectStore("maps");
+      const request = value ? store.put(value, "city") : store.get("city");
+      tx.oncomplete = () => resolve(request.result);
+      tx.onabort = () => reject(tx.error);
+    });
+  } finally { db.close(); }
 }
 const hashHouse = () => (/^#map=(\d+)/.exec(location.hash) || [])[1];
 
-async function api(path) {
+async function api(path, signal) {
   const session = token;
   let r;
-  try { r = await fetch(path, { headers: { Authorization: "Bearer " + token } }); }
+  try { r = await fetch(path, { signal, headers: { Authorization: "Bearer " + token } }); }
   catch { throw new Error("Нет связи с сервером Аверса. Проверьте подключение и повторите загрузку."); }
   if (session !== token) throw new Error("Сеанс изменился.");
   if (r.status === 401) { logout(); throw new Error("Нужно войти заново."); }
@@ -403,6 +427,8 @@ function closeScheme() {
 $("viewer-canvas").onclick = () => $("viewer").classList.toggle("full");
 $("viewer-close").onclick = closeScheme;
 
+if (typeof indexedDB !== "undefined")
+  cityPackage().then(city => { $("saved-city").hidden = !city; }).catch(() => {});
 if (!token) show("login");
 else if (location.hash.startsWith("#map")) showMap(+hashHouse() || null).catch(err => alert(err.message));
 else showHouses();

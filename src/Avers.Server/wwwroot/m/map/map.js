@@ -1,5 +1,4 @@
-// Офлайн-карта города: подложка OpenStreetMap из файла на сервере Аверса (PMTiles), точки домов из базы.
-// Интернет не нужен: библиотеки, шрифты и карта лежат на сервере. Подключается из index.html при первом открытии карты.
+// Городская карта и адреса сохраняются вместе. Служебные точки запрашиваются только с сервера.
 "use strict";
 
 const Omsk = [73.37, 54.99];
@@ -11,13 +10,36 @@ let map = null, mapHouses = [], canPlace = false, mapSession = 0;
 let cataloguePreparedAt, updateReceipt;
 let mapLibraries;
 
-async function openMap(houseId) {
+let savedCity, savingCity = false;
+function updateSaveButton() {
+  $("map-save").disabled = savingCity;
+  $("map-save").textContent = savingCity ? "Скачиваем карту…" : savedCity
+    ? "Обновить · скачано " + new Date(savedCity.savedAt).toLocaleDateString("ru-RU") : "Скачать для работы без сети";
+}
+
+async function openMap(houseId, cityOnly = false) {
   const session = ++mapSession;
   show("map");
   $("map-note").textContent = "";
   try {
-    await loadMapHouses(session);
+    const city = await cityPackage().catch(() => null);
     if (session !== mapSession) return;
+    savedCity = city;
+    if (cityOnly && !city) throw new Error("Сохранённая карта удалена. Войдите и скачайте её заново.");
+    if (!cityOnly) {
+      try { await loadMapHouses(session, city ? AbortSignal.timeout(4500) : undefined); }
+      catch (err) {
+        if (!city || session !== mapSession) throw err;
+        cityOnly = true;
+      }
+    }
+    if (session !== mapSession) return;
+    $("houses-open").hidden = !token;
+    $("logout").textContent = token ? "Выйти" : "К входу";
+    document.querySelector(".map-legend").hidden = cityOnly;
+    if (cityOnly) $("map-note").textContent = "Сохранённая карта города. Дома Аверса и заявки доступны при связи с сервером.";
+    $("map-save").hidden = cityOnly || !navigator.serviceWorker || !window.indexedDB;
+    updateSaveButton();
     if (!map) await createMap(session);
     if (session !== mapSession) return;
     updateHousePoints();
@@ -25,7 +47,7 @@ async function openMap(houseId) {
     map?.resize();
   } catch (err) {
     if (session !== mapSession) return;
-    $("map-catalog").textContent = "Доступны дома базы Аверса";
+    $("map-catalog").textContent = mapHouses.length ? "Доступны дома базы Аверса" : "Карта недоступна";
     $("map-admin-layer").textContent = "Не удалось открыть карту и прочитать адресный слой.";
     $("map-note").textContent = mapHouses.length
       ? "Карта недоступна на этом устройстве. Сведения о доме можно открыть через поиск по адресу."
@@ -34,8 +56,63 @@ async function openMap(houseId) {
   }
 }
 
+async function downloadLayer(name, auth) {
+  const response = await fetch("/api/mobile/map/" + name, {
+    cache: "no-store", headers: { Authorization: "Bearer " + auth }
+  });
+  if (response.status !== 200 || response.redirected) throw new Error("Не удалось скачать карту целиком.");
+  return response.blob();
+}
+
+$("map-save").onclick = async () => {
+  if (savingCity || !token) return;
+  const auth = token, session = mapSession;
+  savingCity = true;
+  updateSaveButton();
+  $("map-saved").hidden = true;
+  try {
+    const registration = await navigator.serviceWorker.register("./sw.js");
+    const worker = registration.installing || registration.waiting || registration.active;
+    await new Promise((resolve, reject) => {
+      const check = () => {
+        if (worker.state !== "activated" && worker.state !== "redundant") return;
+        worker.removeEventListener("statechange", check);
+        if (worker.state === "activated") resolve();
+        else reject(new Error("Не удалось сохранить файлы приложения."));
+      };
+      worker.addEventListener("statechange", check);
+      check();
+    });
+    const [tiles, buildings] = await Promise.all([downloadLayer("tiles", auth), downloadLayer("buildings", auth)]);
+    const file = new File([tiles], "city.pmtiles");
+    const header = await new pmtiles.PMTiles(new pmtiles.FileSource(file)).getHeader();
+    const layer = JSON.parse(await buildings.text());
+    if (!header.tileDataLength || header.tileDataOffset + header.tileDataLength > file.size ||
+        layer.type !== "FeatureCollection" || !Array.isArray(layer.features) ||
+        !layer.features.some(f => f?.properties?.address && f.geometry?.coordinates))
+      throw new Error("Неполная карта");
+    if (auth !== token || session !== mapSession) return;
+    await cityPackage({ file, buildings, savedAt: Date.now() });
+    $("saved-city").hidden = false;
+    if (session !== mapSession) return;
+    closeMap();
+    await openMap(null);
+  } catch {
+    if (session === mapSession) {
+      $("map-saved").textContent = "Не удалось сохранить карту. Проверьте связь и свободное место.";
+      $("map-saved").hidden = false;
+    }
+  } finally {
+    savingCity = false;
+    updateSaveButton();
+  }
+};
+
 function closeMap() {
   mapSession++;
+  savedCity = null;
+  $("map-save").hidden = $("map-saved").hidden = true;
+  $("logout").textContent = "Выйти";
   stopPlacing();
   popup?.remove();
   popup = null;
@@ -84,7 +161,9 @@ async function createMap(session) {
   const protocol = new pmtiles.Protocol();
   maplibregl.removeProtocol("pmtiles");
   maplibregl.addProtocol("pmtiles", protocol.tile);
-  const archive = new pmtiles.PMTiles(new pmtiles.FetchSource("/api/mobile/map/tiles", new Headers({ Authorization: "Bearer " + token })));
+  const source = savedCity ? new pmtiles.FileSource(savedCity.file)
+    : new pmtiles.FetchSource("/api/mobile/map/tiles", new Headers({ Authorization: "Bearer " + token }));
+  const archive = new pmtiles.PMTiles(source);
   protocol.add(archive);
 
   let header = null;
@@ -112,7 +191,7 @@ async function createMap(session) {
     style: {
       version: 8,
       glyphs: location.origin + "/m/map/fonts/{fontstack}/{range}.pbf",
-      sources: header ? { protomaps: { type: "vector", url: "pmtiles:///api/mobile/map/tiles", attribution: mapAttribution } } : {},
+      sources: header ? { protomaps: { type: "vector", url: "pmtiles://" + source.getKey(), attribution: mapAttribution } } : {},
       layers: base
     }
   });
@@ -152,7 +231,8 @@ async function loadBuildingAddresses(session) {
   $("map-admin-layer").textContent = "Читаем адресный слой…";
   searchMapAddresses();
   try {
-    const response = await fetch("/api/mobile/map/buildings", { cache: "no-cache", headers: { Authorization: "Bearer " + token } });
+    const response = savedCity ? new Response(savedCity.buildings)
+      : await fetch("/api/mobile/map/buildings", { cache: "no-cache", headers: { Authorization: "Bearer " + token } });
     if (session !== mapSession) return;
     if (response.status === 401) { logout(); return; }
     if (response.ok) {
@@ -187,7 +267,7 @@ async function loadBuildingAddresses(session) {
     if (session === mapSession) {
       addressesLoading = false;
       if (addressesUnavailable) $("map-admin-layer").textContent = "Сведения о слое недоступны.";
-      $("map-catalog").textContent = addressesUnavailable ? "Справочник города недоступен" : `Адресов города: ${cityAddresses.length.toLocaleString("ru")} · офлайн`;
+      $("map-catalog").textContent = addressesUnavailable ? "Справочник города недоступен" : `Адресов города: ${cityAddresses.length.toLocaleString("ru")}` + (savedCity ? " · на устройстве" : "");
       searchMapAddresses();
     }
   }
@@ -233,8 +313,8 @@ async function loadUpdateStatus(session) {
   }
 }
 
-async function loadMapHouses(session) {
-  const data = await api("/api/mobile/map/houses");
+async function loadMapHouses(session, signal) {
+  const data = await api("/api/mobile/map/houses", signal);
   if (session !== mapSession) return;
   mapHouses = data.houses;
   linkMapHouses();
