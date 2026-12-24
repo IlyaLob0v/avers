@@ -39,13 +39,24 @@ public sealed class FinanceTests
         if (screen.OpenCommand.ExecutionTask != null) await screen.OpenCommand.ExecutionTask;
         Assert.Equal("Тест", screen.Organization);
         Assert.Equal("Empty", screen.Period?.Status);
+        await screen.CheckQuarterCommand.ExecuteAsync(null);
+        Assert.Equal(3, screen.QuarterRows.Count);
+        Assert.Contains("0 из 3", screen.QuarterSummary);
         screen.Tab = 4;
         screen.Bank = new SberRegister("001", new DateOnly(2026, 9, 30), 1720m, 1678.03m, 41.97m, []);
         screen.StatementCredit = "1678,02";
         Assert.Contains("Расхождение", screen.BankSummary);
         screen.StatementCredit = "1678,03";
         Assert.Contains("совпадает", screen.BankSummary);
+        Assert.Contains("не проверены", screen.BankSummary);
+        screen.StatementCredit = "";
+        screen.RecipientAccount = "40702810000000000001";
+        screen.MatchedCredit = new BankCredit(new DateOnly(2026, 10, 1), 1678.03m);
+        Assert.Contains("01.10.2026", screen.BankSummary);
+        screen.RecipientAccount = "";
+        Assert.Null(screen.MatchedCredit);
         vm.LogoutCommand.Execute(null);
+        Assert.Empty(screen.QuarterRows);
         Assert.Null(screen.Bank);
         Assert.Empty(screen.StatementCredit);
         Assert.Null(screen.Period);
@@ -80,6 +91,23 @@ public sealed class FinanceTests
             Assert.DoesNotContain(vm.AccessScreen.RoleOptions, o => o.Role == role);
             Pump();
             Assert.True(window.GetVisualDescendants().OfType<FinanceView>().Single().IsEffectivelyVisible);
+            window.Height = 540;
+            view.Tab = 5;
+            await view.CheckQuarterCommand.ExecuteAsync(null);
+            Pump();
+            Assert.False(view.ShowMonthlySummary);
+            Assert.Contains("Реализация ОЭК", view.QuarterSummary);
+            var quarterGrid = window.GetVisualDescendants().OfType<DataGrid>().Single(g => ReferenceEquals(g.ItemsSource, view.QuarterRows));
+            Assert.True(quarterGrid.IsEffectivelyVisible && quarterGrid.Bounds.Height >= 110);
+            view.Tab = 4;
+            Pump();
+            var statement = window.GetVisualDescendants().OfType<Button>().Single(b => b.Command == view.CheckStatementCommand);
+            Assert.True(statement.IsEffectivelyVisible);
+            Assert.False(statement.IsEnabled);
+            view.Tab = 0;
+            window.Height = 680;
+            Pump();
+            Assert.True(view.ShowMonthlySummary);
             Assert.Equal(155.50m, Assert.Single(view.Groups).Total);
             Assert.Equal(2, view.Details.Count);
             view.Grouping = 1;
@@ -177,6 +205,9 @@ public sealed class FinanceTests
                 "/api/auth/login" => new { accessToken = "test" },
                 "/api/auth/me" => new CurrentUserDto(10, "finance", "Тест", role.ToString(), RoleCatalog.Title(role), "", false, false),
                 "/api/finance/organizations" => new[] { "Аверс" },
+                _ when path.StartsWith("/api/finance/quarters/") =>
+                    Enumerable.Range((today.Month - 1) / 3 * 3 + 1, 3)
+                        .Select(m => new QuarterMonth(m, 3, 1, 150, 0, 0, 140, "Закрыт", true)).ToArray(),
                 _ when path.StartsWith("/api/finance/snapshots/") || path == $"/api/finance/periods/{today.Year}/{today.Month}" =>
                     new FinancePeriod("Аверс", today.Year, today.Month, 1 + Accepted, _id, Accepted == 0 ? "Review" : "Accepted",
                         false, false, "hash",

@@ -132,6 +132,9 @@ public sealed class ServerStore(HttpClient http, string? pendingDirectory = null
     public Task<FinancePeriod> FinancePeriodAsync(string organization, int year, int month) =>
         Read<FinancePeriod>(() => http.GetAsync($"api/finance/periods/{year}/{month}?organization={Uri.EscapeDataString(organization)}"));
 
+    public Task<QuarterMonth[]> FinanceQuarterAsync(string organization, int year, int quarter) =>
+        Read<QuarterMonth[]>(() => http.GetAsync($"api/finance/quarters/{year}/{quarter}?organization={Uri.EscapeDataString(organization)}"));
+
     public Task<FinancePeriod> FinanceSnapshotAsync(Guid id) =>
         Read<FinancePeriod>(() => http.GetAsync($"api/finance/snapshots/{id}"));
 

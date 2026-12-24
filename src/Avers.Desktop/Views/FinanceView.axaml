@@ -16,8 +16,8 @@
         <Button Content="Вернуться из архива" Command="{Binding OpenCommand}" IsVisible="{Binding Archive}" />
       </WrapPanel>
       <TextBlock Classes="hint" TextWrapping="Wrap" Text="Каждая книга заменяет всю сводку месяца. Предыдущие версии сохраняются. Сверка не меняет лицевые счета и не создаёт проводок в 1С." />
-      <TextBlock Classes="h1" TextWrapping="Wrap" Text="{Binding Summary}" ToolTip.Tip="{Binding Period.Hash}" IsVisible="{Binding HasVersion}" />
-      <TextBlock TextWrapping="Wrap" Text="{Binding Warnings}" IsVisible="{Binding HasVersion}" />
+      <TextBlock Classes="h1" TextWrapping="Wrap" Text="{Binding Summary}" ToolTip.Tip="{Binding Period.Hash}" IsVisible="{Binding ShowMonthlySummary}" />
+      <TextBlock TextWrapping="Wrap" Text="{Binding Warnings}" IsVisible="{Binding ShowMonthlySummary}" />
     </StackPanel>
     <StackPanel Grid.Row="1">
       <ProgressBar Height="3" IsIndeterminate="True" IsVisible="{Binding Busy}" AutomationProperties.Name="Загрузка реестра" />
@@ -163,10 +163,12 @@
       </TabItem>
       <TabItem Header="Банк">
         <Grid RowDefinitions="Auto,Auto,Auto,*" RowSpacing="8">
-          <TextBlock TextWrapping="Wrap" Text="Проверка реестра переводов Сбера по контрольной строке. Файл остаётся на этом компьютере. Сверьте номер и дату поручения с выпиской. Платежи не разносятся." />
+          <TextBlock TextWrapping="Wrap" Text="Откройте реестр Сбера. Укажите счёт вашей организации и выберите выписку 1CClientBankExchange или введите сумму вручную. Файлы остаются на этом ПК. Проводки не создаются." />
           <WrapPanel Grid.Row="1">
             <Button Content="Проверить TXT Сбера" Command="{Binding CheckBankCommand}" Margin="0,0,10,0" />
-            <TextBox Width="255" Text="{Binding StatementCredit}" PlaceholderText="Зачислено по выписке, ₽" MaxLength="18" IsEnabled="{Binding Bank, Converter={x:Static conv:ObjectConverters.IsNotNull}}" />
+            <TextBox Width="220" Margin="0,0,8,2" Text="{Binding RecipientAccount}" PlaceholderText="Счёт получателя, 20 цифр" AutomationProperties.Name="Расчётный счёт получателя" IsEnabled="{Binding Bank, Converter={x:Static conv:ObjectConverters.IsNotNull}}" />
+            <Button Content="Сверить выписку TXT" Command="{Binding CheckStatementCommand}" IsEnabled="{Binding Bank, Converter={x:Static conv:ObjectConverters.IsNotNull}}" />
+            <TextBox Width="220" Text="{Binding StatementCredit}" PlaceholderText="Вручную, зачислено ₽" AutomationProperties.Name="Зачисление по выписке вручную" MaxLength="18" IsEnabled="{Binding Bank, Converter={x:Static conv:ObjectConverters.IsNotNull}}" />
           </WrapPanel>
           <TextBlock Grid.Row="2" Text="{Binding BankSummary}" TextWrapping="Wrap" FontWeight="SemiBold" />
           <DataGrid Grid.Row="3" ItemsSource="{Binding Bank.Transfers}" AutoGenerateColumns="False" IsReadOnly="True">
@@ -178,6 +180,27 @@
               <DataGridTextColumn Header="Платёж, ₽" Binding="{Binding Gross, StringFormat='{}{0:N2}'}" Width="130" />
               <DataGridTextColumn Header="Комиссия, ₽" Binding="{Binding Fee, StringFormat='{}{0:N2}'}" Width="130" />
               <DataGridTextColumn Header="К зачислению, ₽" Binding="{Binding Net, StringFormat='{}{0:N2}'}" Width="155" />
+            </DataGrid.Columns>
+          </DataGrid>
+        </Grid>
+      </TabItem>
+      <TabItem Header="Квартал ОЭК">
+        <Grid RowDefinitions="Auto,Auto,*" RowSpacing="8">
+          <WrapPanel>
+            <Button Classes="primary" Content="Сверить квартал" Command="{Binding CheckQuarterCommand}" />
+            <TextBlock Classes="hint" VerticalAlignment="Center" Text="Для выбранного месяца. Только действующие версии, по дате оплаты. Суммы без ЛС уже включены." />
+          </WrapPanel>
+          <TextBlock Grid.Row="1" TextWrapping="Wrap" Text="{Binding QuarterSummary}" FontWeight="SemiBold" />
+          <DataGrid Grid.Row="2" ItemsSource="{Binding QuarterRows}" AutoGenerateColumns="False" IsReadOnly="True">
+            <DataGrid.Columns>
+              <DataGridTextColumn Header="Месяц" Binding="{Binding Month, StringFormat='{}{0:00}'}" Width="70" />
+              <DataGridTextColumn Header="Ревизия" Binding="{Binding Revision}" Width="82" />
+              <DataGridTextColumn Header="Оплат" Binding="{Binding Count}" Width="75" />
+              <DataGridTextColumn Header="Получено, ₽" Binding="{Binding Received, StringFormat='{}{0:N2}'}" Width="135" />
+              <DataGridTextColumn Header="Без ЛС" Binding="{Binding Unmatched}" Width="75" />
+              <DataGridTextColumn Header="Без ЛС, ₽" Binding="{Binding UnmatchedTotal, StringFormat='{}{0:N2}'}" Width="110" />
+              <DataGridTextColumn Header="Реализация, ₽" Binding="{Binding Realization, StringFormat='{}{0:N2}'}" Width="140" />
+              <DataGridTextColumn Header="Состояние" Binding="{Binding Status}" Width="*" MinWidth="190" />
             </DataGrid.Columns>
           </DataGrid>
         </Grid>

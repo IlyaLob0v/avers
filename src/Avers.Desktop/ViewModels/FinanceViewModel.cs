@@ -55,7 +55,7 @@ public sealed partial class FinanceViewModel(MainViewModel shell) : ObservableOb
     [ObservableProperty] private int _monthIndex = shell.Today.Month - 1;
     [ObservableProperty] private bool _busy;
     [ObservableProperty] private string _message = "";
-    [ObservableProperty] private int _tab;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(ShowMonthlySummary))] private int _tab;
     [ObservableProperty] private int _grouping;
     [ObservableProperty] private IReadOnlyList<FinanceGroup> _groups = [];
     [ObservableProperty] private FinanceGroup? _selectedGroup;
@@ -77,10 +77,18 @@ public sealed partial class FinanceViewModel(MainViewModel shell) : ObservableOb
     [ObservableProperty] private FinanceHistoryRow? _selectedEvent;
     [ObservableProperty] private string? _pendingAction;
     [ObservableProperty] private bool _archive;
-    [ObservableProperty] private FinancePeriod? _period;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(ShowMonthlySummary))] private FinancePeriod? _period;
+    public bool ShowMonthlySummary => HasVersion && Tab < 4;
     [ObservableProperty] private FinanceGroup? _drill;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(BankSummary))] private SberRegister? _bank;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(BankSummary))] private string _statementCredit = "";
+    [ObservableProperty] private string _recipientAccount = "";
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(BankSummary))] private BankCredit? _matchedCredit;
+    [ObservableProperty] private IReadOnlyList<QuarterMonth> _quarterRows = [];
+    [ObservableProperty] private string _quarterSummary = "";
+    partial void OnRecipientAccountChanged(string value) => MatchedCredit = null;
+    partial void OnStatementCreditChanged(string value) => MatchedCredit = null;
+    partial void OnBankChanged(SberRegister? value) => MatchedCredit = null;
     public bool HasPeriod => Period != null;
     public string BankSummary
     {
@@ -90,11 +98,14 @@ public sealed partial class FinanceViewModel(MainViewModel shell) : ObservableOb
             var totals = $"Поручение № {bank.Order} от {bank.OrderDate:dd.MM.yyyy} · Платежей {bank.Transfers.Count:N0} · Сумма {bank.Gross:N2} ₽ · Комиссия {bank.Fee:N2} ₽ · К зачислению {bank.Net:N2} ₽";
             if (bank.OrderDate.Year != Year || bank.OrderDate.Month != MonthIndex + 1)
                 totals += " · Дата поручения вне выбранного месяца";
+            if (MatchedCredit is { } matched && RecipientAccount.Length == 20)
+                return totals + $" · Зачислено {matched.Posted:dd.MM.yyyy} на …{RecipientAccount[^4..]}: {matched.Amount:N2} ₽" +
+                    (matched.Amount == bank.Net ? " · Сумма, счёт, номер и дата совпадают. Проверьте плательщика и назначение." : $" · Расхождение с выпиской {matched.Amount - bank.Net:N2} ₽");
             if (string.IsNullOrWhiteSpace(StatementCredit)) return totals;
             if (!decimal.TryParse(StatementCredit.Trim().Replace(',', '.'), NumberStyles.AllowDecimalPoint,
                 CultureInfo.InvariantCulture, out var credit) || decimal.Round(credit, 2) != credit)
                 return totals + " · Проверьте сумму из выписки";
-            return totals + (credit == bank.Net ? " · Сумма совпадает с выпиской" : $" · Расхождение с выпиской {credit - bank.Net:N2} ₽");
+            return totals + (credit == bank.Net ? " · Сумма совпадает по ручному вводу. Реквизиты не проверены." : $" · Расхождение с выпиской {credit - bank.Net:N2} ₽");
         }
     }
     [ObservableProperty, NotifyPropertyChangedFor(nameof(AgentSummary))] private bool _compareAgent;
@@ -232,6 +243,7 @@ public sealed partial class FinanceViewModel(MainViewModel shell) : ObservableOb
     private void Display(FinancePeriod? data, bool archive = false)
     {
         Period = data;
+        RecipientAccount = "";
         Bank = null;
         StatementCredit = "";
         OnPropertyChanged(nameof(HasPeriod));
@@ -314,6 +326,58 @@ public sealed partial class FinanceViewModel(MainViewModel shell) : ObservableOb
         }
         var result = await store.FinancePeriodAsync(Organization, Year, MonthIndex + 1);
         if (_session == session) Display(result);
+    });
+
+    [RelayCommand]
+    private Task CheckQuarter() => Run(async (store, session) =>
+    {
+        if (Period is not { } period) return;
+        QuarterRows = [];
+        QuarterSummary = "";
+        var quarter = (period.Month - 1) / 3 + 1;
+        var months = await store.FinanceQuarterAsync(period.Organization, period.Year, quarter);
+        if (_session != session || Period != period) return;
+        QuarterRows = months;
+        var title = $"{period.Organization} · {quarter} квартал {period.Year}";
+        QuarterSummary = months.Length == 3 && months.All(x => x.Confirmed)
+            ? $"{title} · Оплат {months.Sum(x => x.Count):N0} · Получено {months.Sum(x => x.Received):N2} ₽ · Реализация ОЭК {months.Sum(x => x.Realization):N2} ₽"
+            : $"{title} · Сверено месяцев {months.Count(x => x.Confirmed)} из 3. Итог доступен после закрытия трёх месяцев со сводками и отчётами ОЭК.";
+    });
+
+    partial void OnPeriodChanged(FinancePeriod? value)
+    {
+        QuarterRows = [];
+        QuarterSummary = "";
+    }
+
+    [RelayCommand]
+    private Task CheckStatement() => Run(async (_, session) =>
+    {
+        if (Bank is not { } bank || Storage is not { } storage) return;
+        var account = RecipientAccount;
+        if (account.Length != 20 || !account.All(char.IsAsciiDigit))
+        {
+            Message = "Введите 20 цифр расчётного счёта получателя.";
+            return;
+        }
+        var files = await storage.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = "Выписка 1CClientBankExchange",
+            FileTypeFilter = [new FilePickerFileType("Выписка банка") { Patterns = ["*.txt"] }]
+        });
+        if (files.Count == 0 || _session != session) return;
+        MatchedCredit = null;
+        StatementCredit = "";
+        await using var stream = await files[0].OpenReadAsync();
+        try
+        {
+            var result = await Task.Run(() => BankStatement.Match(stream, bank, account));
+            if (session == _session && Bank == bank && account == RecipientAccount) MatchedCredit = result;
+        }
+        catch (InvalidDataException e)
+        {
+            if (session == _session) Message = e.Message;
+        }
     });
 
     [RelayCommand]

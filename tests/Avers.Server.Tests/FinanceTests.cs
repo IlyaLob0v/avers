@@ -33,12 +33,12 @@ public class FinanceTests
         return await app.LoginAsync(login);
     }
 
-    private static ByteArrayContent Book(string amount = "150.00", string ls = "001")
+    private static ByteArrayContent Book(string amount = "150.00", string ls = "001", string paidAt = "01.09.2026")
     {
         using var workbook = new XLWorkbook();
         var sheet = workbook.AddWorksheet("01");
         string[] fields = ["ACCOUNT", "LS", "PERIOD", "DATE_PAY", "SUMMA_AN", "SUM_P_AN", "SUMMA_DMF", "SUM_P_DMF", "KVIT_ID", "TYPE_PL"];
-        string[] values = ["0001", ls, "0826", "01.09.2026", amount, "0", "0", "0", "09", "Касса"];
+        string[] values = ["0001", ls, "0826", paidAt, amount, "0", "0", "0", "09", "Касса"];
         for (var index = 0; index < fields.Length; index++)
         {
             sheet.Cell(1, index + 1).Value = fields[index];
@@ -53,6 +53,51 @@ public class FinanceTests
     {
         response.EnsureSuccessStatusCode();
         return (await response.Content.ReadFromJsonAsync<FinancePeriod>())!;
+    }
+
+    [Fact]
+    public async Task Quarter_RequiresAllThreeMonthsAndNeverCombinesVersions()
+    {
+        await using var app = new AversApp();
+        using var accountant = await Login(app, "engineer", UserRole.Accountant);
+        using var chief = await Login(app, "lawyer", UserRole.ChiefAccountant);
+        using var admin = await app.LoginAsync("admin");
+        const string url = "/api/finance/quarters/2026/3?organization=Test";
+        Assert.Equal(HttpStatusCode.Forbidden, (await admin.GetAsync(url)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await chief.GetAsync(url + "2")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await chief.GetAsync(url.Replace("/3?", "/5?"))).StatusCode);
+        var empty = (await accountant.GetFromJsonAsync<QuarterMonth[]>(url))!;
+        Assert.Equal([7, 8, 9], empty.Select(x => x.Month));
+        Assert.All(empty, x => { Assert.False(x.Confirmed); Assert.Null(x.Received); });
+        string path = "";
+        for (var month = 7; month <= 9; month++)
+        {
+            var date = $"01.{month:00}.2026";
+            var upload = Upload.Replace("month=9", $"month={month}");
+            var v = await Period(await accountant.PostAsync(upload + 0, Book("150.00", "", date)));
+            if (month == 9)
+                v = await Period(await accountant.PostAsync(upload + v.Revision, Book("150.01", "", date)));
+            var total = month == 9 ? 150.01m : 150m;
+            var control = new MonthControl(2026, month, 1, total, "Учебная сводка",
+                string.Join(",", Enumerable.Range(2, DateTime.DaysInMonth(2026, month) - 1)));
+            path = $"/api/finance/snapshots/{v.Id}";
+            var agent = new AgentCheck(10m, 0m, 0m, 0m, total - 10m, "Учебный отчёт");
+            var accepted = await Period(await accountant.PostAsJsonAsync(path + "/accept",
+                new FinanceCommand(v.Revision, Guid.NewGuid(), "Без ЛС, не разносить", agent, control)));
+            Assert.False(QuarterMonth.From(accepted).Confirmed);
+            await Period(await chief.PostAsJsonAsync(path + "/close", new FinanceCommand(accepted.Revision, Guid.NewGuid(), "")));
+        }
+        var months = (await chief.GetFromJsonAsync<QuarterMonth[]>(url))!;
+        Assert.All(months, x => Assert.True(x.Confirmed));
+        Assert.Equal(450.01m, months.Sum(x => x.Received));
+        Assert.Equal(420.01m, months.Sum(x => x.Realization));
+        Assert.Equal(450.01m, months.Sum(x => x.UnmatchedTotal));
+        Assert.Equal(3, months.Sum(x => x.Count));
+        await Period(await chief.PostAsJsonAsync(path + "/reopen",
+            new FinanceCommand(months[2].Revision, Guid.NewGuid(), "Проверка поправки")));
+        var reopened = (await accountant.GetFromJsonAsync<QuarterMonth[]>(url))!;
+        Assert.False(reopened[2].Confirmed);
+        Assert.Equal(2, reopened.Count(x => x.Confirmed));
     }
 
     [Fact]

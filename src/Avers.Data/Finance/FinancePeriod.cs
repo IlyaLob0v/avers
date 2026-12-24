@@ -40,6 +40,31 @@ public sealed record FinanceEvent(DateTimeOffset At, string Actor, string Action
 public sealed record FinanceCommand(int Revision, Guid RequestId, string Reason, AgentCheck? Agent = null,
     MonthControl? Control = null, FinanceIssue? Issue = null);
 
+// Только действующая версия каждого месяца. Отсутствующий реестр не равен нулю.
+public sealed record QuarterMonth(int Month, int Revision, int? Count, decimal? Received,
+    int? Unmatched, decimal? UnmatchedTotal, decimal? Realization, string Status, bool Confirmed)
+{
+    public static QuarterMonth From(FinancePeriod period)
+    {
+        if (period.Id == null)
+            return new(period.Month, period.Revision, null, null, null, null, null, "Нет реестра", false);
+        var rows = period.Rows.Where(r => r.Error == null && r.PaidAt is { } date &&
+            date.Year == period.Year && date.Month == period.Month).ToArray();
+        var unmatched = rows.Where(r => string.IsNullOrWhiteSpace(r.Ls)).ToArray();
+        var received = rows.Sum(r => r.Total);
+        var agent = period.Agent?.Validate(received) == null ? period.Agent?.Reported : null;
+        var problem = period.Rows.Any(r => r.Error != null) ? "Ошибки реестра"
+            : period.OpenIssues.Length != 0 ? "Есть расхождения"
+            : period.Status == "Rejected" ? "Отклонён"
+            : period.Status != "Accepted" ? "На проверке"
+            : period.Control == null || period.Control.Validate(period.Year, period.Month, rows) != null ? "Проверить сводку"
+            : agent == null ? "Проверить отчёт ОЭК"
+            : !period.Closed ? "Не закрыт" : null;
+        return new(period.Month, period.Revision, rows.Length, received, unmatched.Length, unmatched.Sum(r => r.Total),
+            agent, problem ?? "Закрыт", problem == null);
+    }
+}
+
 // Контрольные значения вводятся из отдельной сводки. Отсутствие строки не означает нулевой оборот.
 public sealed record MonthControl(int Year, int Month, int Count, decimal Total, string Document, string EmptyDays)
 {
