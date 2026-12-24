@@ -61,7 +61,9 @@ if [[ "$(sql -d avers -c "SELECT to_regclass('\"PaymentYearTotals\"') IS NOT NUL
              WHERE coalesce(m.charged, 0) <> coalesce(y."Charged", 0)
                 OR coalesce(m.paid, 0) <> coalesce(y."Paid", 0)
                 OR coalesce(m.unpaid, 0) <> coalesce(y."Unpaid", 0)
-        )')
+        );
+SQL
+    )
     if [[ "$valid" != t ]]; then
         echo "ОШИБКА: годовые итоги не совпадают с начислениями и оплатами в копии"
         failed=1
@@ -81,7 +83,7 @@ fi
 
 # Книга и решения восстанавливаются вместе. Новые решения после копии допустимы.
 if [[ "$(sql -d avers -c "SELECT to_regclass('finance_inbox.\"Snapshots\"') IS NOT NULL")" == t ]]; then
-    valid=$(sql -d "$check_db" -c '
+    valid=$(sql -d "$check_db" <<'SQL'
         SELECT NOT EXISTS (
             SELECT 1 FROM finance_inbox."Snapshots" s
             WHERE upper(encode(sha256(s."Workbook"), 'hex')) <> s."SourceHash"

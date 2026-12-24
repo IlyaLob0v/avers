@@ -112,6 +112,12 @@ jobs:
           global-json-file: global.json
       - name: Server tests on PostgreSQL
         run: dotnet test tests/Avers.Server.Tests -c Release
+      - name: Restore a valid dump and reject corrupted totals and workbook
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          docker cp deploy/server/avers-restore-check "$PG_CONTAINER:/tmp/avers-restore-check"
+          docker exec -i -u root -e PGUSER=avers "$PG_CONTAINER" bash -s < tests/restore-check.sh
 
   migration:
     runs-on: ubuntu-latest
