@@ -32,6 +32,33 @@ COMMIT;
 SQL
 
 pg_dump -Fc avers > "$dir/avers-test.dump"
+keys=var/lib/avers-server/keys
+ca=var/lib/caddy/.local/share/caddy/pki/authorities/local
+archive=$dir/avers-test-files.tar.gz
+mkdir -p "$(dirname "/$keys")" "$(dirname "/$ca")"
+# Не записывать тестовые файлы в уже существующие каталоги.
+mkdir "/$keys" "/$ca"
+expect_bad_archive() {
+    local output
+    if output=$(bash /tmp/avers-restore-check 2>&1); then
+        echo "Негодный архив ключей прошёл проверку"
+        exit 1
+    fi
+    grep -Fq 'ОШИБКА: архив ключей' <<< "$output"
+}
+expect_bad_archive
+printf 'broken' > "$archive"
+expect_bad_archive
+printf 'test' > "/$ca/root.crt"
+printf 'test' > "/$keys/key-test.xml"
+tar -C / -czf "$archive" "$keys" "$ca"
+expect_bad_archive
+printf 'test' > "/$ca/root.key"
+: > "/$keys/key-test.xml"
+tar -C / -czf "$archive" "$keys" "$ca"
+expect_bad_archive
+printf 'test' > "/$keys/key-test.xml"
+tar -C / -czf "$archive" "$keys" "$ca"
 bash /tmp/avers-restore-check
 
 psql -X -v ON_ERROR_STOP=1 -d avers <<'SQL'

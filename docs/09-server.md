@@ -264,16 +264,18 @@ AVERS_BACKUP_KEY=/root/.ssh/avers-backup
 
 Раз в неделю (в воскресенье в 03:00) таймер `avers-restore-check.timer` восстанавливает последнюю ночную копию
 в отдельную временную базу и удаляет только созданную ею базу. Проверка сравнивает число строк основных таблиц с рабочей базой, сверяет годовые итоги с месяцами внутри копии, проверяет целостность финансовых реестров и журнал решений. Количество и суммы операций JACK сверяются отдельно за периоды до 1998 года и начиная с 1998 года.
+Если на сервере есть каталоги ключей Аверса или локального центра сертификации Caddy, проверяется и архив `-files.tar.gz` за ту же дату. Проверка читает архив и проверяет наличие непустых файлов без распаковки на сервер. Для подтверждения работоспособности ключей нужна пробная установка на отдельном стенде.
+
 Если копия негодная, служба видна в `systemctl --failed`, причина — `sudo journalctl -u avers-restore-check`.
 Проверить вручную: `sudo avers-restore-check`.
 
 ### Восстановить из копии
 
-Все сотрудники должны выйти из Аверса.
+Все сотрудники должны выйти из Аверса. Замените дату в примерах на дату проверенной копии. Сохраните текущую базу отдельно перед заменой. Файл в закрытой папке открывает администратор, а `pg_restore` читает его через стандартный ввод с правами `postgres`. Восстановление выполняется одной транзакцией. При ошибке остановитесь и проверьте журнал.
 
 ```
-sudo systemctl stop avers-server
-sudo -u postgres pg_restore --clean --if-exists -d avers /var/backups/avers/avers-2026-10-19.dump
+sudo systemctl stop avers-server &&
+sudo sh -c 'runuser -u postgres -- pg_restore --single-transaction --clean --if-exists -d avers < /var/backups/avers/avers-2026-10-19.dump' &&
 sudo systemctl start avers-server
 ```
 
@@ -282,16 +284,16 @@ sudo systemctl start avers-server
 за нужный день в `/var/backups/avers` и выполните:
 
 ```
-sudo systemctl stop avers-server caddy
-sudo -u postgres pg_restore --clean --if-exists -d avers /var/backups/avers/avers-2026-10-19.dump
-sudo tar -C / -xzf /var/backups/avers/avers-2026-10-19-files.tar.gz
-sudo chown -R avers:avers /var/lib/avers-server/keys
-sudo chown -R caddy:caddy /var/lib/caddy/.local/share/caddy
+sudo tar -tzf /var/backups/avers/avers-2026-10-19-files.tar.gz >/dev/null &&
+sudo systemctl stop avers-server caddy &&
+sudo sh -c 'runuser -u postgres -- pg_restore --single-transaction --clean --if-exists -d avers < /var/backups/avers/avers-2026-10-19.dump' &&
+sudo tar -C / -xzf /var/backups/avers/avers-2026-10-19-files.tar.gz &&
+sudo chown -R avers:avers /var/lib/avers-server/keys &&
+sudo chown -R caddy:caddy /var/lib/caddy/.local/share/caddy &&
 sudo systemctl start caddy avers-server
 ```
 
-Так восстанавливается и прежний центр сертификации: сертификат на рабочих местах переставлять не нужно,
-и сотрудники остаются в своих сеансах.
+Проверьте доверие к прежнему сертификату на рабочем месте и повторный вход сотрудника. Сеанс может потребовать нового входа.
 
 ## 5. Если что-то не так
 
