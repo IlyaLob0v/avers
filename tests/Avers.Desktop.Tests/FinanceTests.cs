@@ -11,6 +11,7 @@ using Avers.Desktop.Data;
 using Avers.Desktop.ViewModels;
 using Avers.Desktop.Views;
 using Avers.Domain;
+using ClosedXML.Excel;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -18,10 +19,8 @@ namespace Avers.Desktop.Tests;
 
 public sealed class FinanceTests
 {
-    [AvaloniaFact]
-    public async Task ServerSession_BankPreviewAndLogout()
+    private static void GrantFinance(ServerModeTests.SharedServer server)
     {
-        await using var server = new ServerModeTests.SharedServer();
         int id = server.WithDb(db =>
         {
             var user = db.Users.Single(u => u.Login == "engineer");
@@ -30,6 +29,70 @@ public sealed class FinanceTests
             return user.Id;
         });
         server.Services.GetRequiredService<IConfiguration>()[$"Avers:Finance:Users:{id}:0"] = "Тест";
+    }
+
+    [AvaloniaFact]
+    public async Task ReleasedPackage_FailedOrInterruptedReplacementKeepsOldFile()
+    {
+        await using var server = new ServerModeTests.SharedServer();
+        GrantFinance(server);
+        using var client = server.CreateClient();
+        var store = new ServerStore(client);
+        var vm = new MainViewModel(store) { LoginName = "engineer", Password = "avers" };
+        await vm.LoginCommand.ExecuteAsync(null);
+        Assert.Null(vm.LoginError);
+        using var workbook = new XLWorkbook();
+        var sheet = workbook.AddWorksheet("01");
+        sheet.Cell(1, 1).InsertData(new[]
+        {
+            new[] { "ACCOUNT", "LS", "PERIOD", "DATE_PAY", "SUMMA_AN", "SUM_P_AN", "SUMMA_DMF", "SUM_P_DMF", "KVIT_ID", "TYPE_PL" },
+            new[] { "0001", "001", "0826", "01.09.2026", "150.00", "0", "0", "0", "09", "Касса" }
+        });
+        using var stream = new MemoryStream();
+        workbook.SaveAs(stream);
+        stream.Position = 0;
+        var month = await store.PreviewFinanceAsync(await store.FinancePeriodAsync("Тест", 2026, 9), stream);
+        var id = month.Id!.Value;
+        var control = new MonthControl(2026, 9, 1, 150m, "Сводка № 9", string.Join(",", Enumerable.Range(2, 29)));
+        await store.DecideFinanceAsync(id, "accept", new FinanceCommand(1, Guid.NewGuid(), "", Control: control));
+        await store.DecideFinanceAsync(id, "close", new FinanceCommand(2, Guid.NewGuid(), ""));
+        var released = await store.DecideFinanceAsync(id, "release", new FinanceCommand(3, Guid.NewGuid(), ""));
+        var bytes = await store.DownloadFinanceAsync(id);
+        var dir = Directory.CreateTempSubdirectory("avers-export-");
+        try
+        {
+            var path = Path.Combine(dir.FullName, "oek.json");
+            await File.WriteAllTextAsync(path, "предыдущий пакет");
+            await Assert.ThrowsAsync<System.Text.Json.JsonException>(() =>
+                FinancePackageFile.SaveAsync(path, bytes[..^1], released, () => true));
+            await Assert.ThrowsAsync<IOException>(() =>
+                FinancePackageFile.SaveAsync(path, bytes, released with { Id = Guid.NewGuid() }, () => true));
+            var checks = 0;
+            Assert.False(await FinancePackageFile.SaveAsync(path, bytes, released, () => ++checks == 1));
+            if (OperatingSystem.IsWindows())
+            {
+                using var locked = File.OpenRead(path);
+                await Assert.ThrowsAnyAsync<IOException>(() =>
+                    FinancePackageFile.SaveAsync(path, bytes, released, () => true));
+            }
+            Assert.Equal("предыдущий пакет", await File.ReadAllTextAsync(path));
+            Assert.Single(dir.GetFiles());
+            Assert.True(await FinancePackageFile.SaveAsync(path, bytes, released, () => true));
+            Assert.Equal(bytes, await File.ReadAllBytesAsync(path));
+            var retry = await store.DownloadFinanceAsync(id);
+            Assert.Equal(bytes, retry);
+            var copy = Path.Combine(dir.FullName, "copy.json");
+            Assert.True(await FinancePackageFile.SaveAsync(copy, retry, released, () => true));
+            Assert.Equal(bytes, await File.ReadAllBytesAsync(copy));
+        }
+        finally { dir.Delete(true); }
+    }
+
+    [AvaloniaFact]
+    public async Task ServerSession_BankPreviewAndLogout()
+    {
+        await using var server = new ServerModeTests.SharedServer();
+        GrantFinance(server);
         using var client = server.CreateClient();
         var store = new ServerStore(client);
         var vm = new MainViewModel(store) { LoginName = "engineer", Password = "avers" };

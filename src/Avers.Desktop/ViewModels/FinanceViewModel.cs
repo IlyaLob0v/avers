@@ -529,7 +529,8 @@ public sealed partial class FinanceViewModel(MainViewModel shell) : ObservableOb
     [RelayCommand]
     private Task Download() => Run(async (store, session) =>
     {
-        if (!CanDownload || Period?.Id is not { } id || Storage is not { } storage) return;
+        if (!CanDownload || Period is not { Id: { } id } period || Storage is not { } storage) return;
+        bool StillCurrent() => _session == session && ReferenceEquals(period, Period) && CanDownload;
         var file = await storage.SaveFilePickerAsync(new FilePickerSaveOptions
         {
             Title = "Сохранить контрольный пакет",
@@ -537,13 +538,15 @@ public sealed partial class FinanceViewModel(MainViewModel shell) : ObservableOb
             DefaultExtension = "json",
             ShowOverwritePrompt = true
         });
-        if (file == null || _session != session) return;
+        if (file == null || !StillCurrent()) return;
+        if (file.TryGetLocalPath() is not { } path)
+        {
+            Message = "Выберите папку на компьютере для безопасной замены файла.";
+            return;
+        }
         var bytes = await store.DownloadFinanceAsync(id);
-        if (_session != session) return;
-        await using var stream = await file.OpenWriteAsync();
-        if (stream.CanSeek) stream.SetLength(0);
-        await stream.WriteAsync(bytes);
-        if (_session == session) Message = "Пакет сохранён. Документы в 1С не проводились.";
+        if (StillCurrent() && await FinancePackageFile.SaveAsync(path, bytes, period, StillCurrent))
+            Message = "Пакет сохранён. Документы в 1С не проводились.";
     });
 
     private async Task Run(Func<ServerStore, int, Task> work)
