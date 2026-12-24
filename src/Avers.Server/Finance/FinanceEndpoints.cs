@@ -35,6 +35,8 @@ public static class FinanceEndpoints
         api.MapGet("/organizations", (FinanceSession session) => session.Organizations);
         api.MapGet("/periods/{year:int}/{month:int}", (FinanceSession session, string organization, int year, int month) =>
             session.Read(organization, year, month));
+        api.MapGet("/quarters/{year:int}/{quarter:int}", (FinanceSession session, string organization, int year, int quarter) =>
+            session.Quarter(organization, year, quarter));
         api.MapGet("/snapshots/{id:guid}", (FinanceSession session, Guid id) => session.Snapshot(id));
         api.MapPost("/batches/preview", Preview);
         api.MapPost("/snapshots/{id:guid}/{action}", (FinanceSession session, Guid id, string action, FinanceCommand command) =>
@@ -123,7 +125,8 @@ public sealed class FinanceSession : IAsyncDisposable
             : last?.SnapshotId;
     }
 
-    private async Task<FinancePeriod> View(string org, int period, List<FinanceDecision> events, Guid? id = null)
+    private async Task<FinancePeriod> View(string org, int period, List<FinanceDecision> events, Guid? id = null,
+        bool compareVersions = true)
     {
         id ??= ActiveId(events);
         var history = events.Select(d => new FinanceEvent(d.At, d.Actor, d.Action, d.Reason, d.SnapshotId,
@@ -149,7 +152,7 @@ public sealed class FinanceSession : IAsyncDisposable
         (string hash, List<FinanceRow> rows) = id == null ? ("", []) : await Load(id.Value);
         FinanceChanges? changes = null;
         var previous = events.TakeWhile(e => e.SnapshotId != id).LastOrDefault(e => e.Action == "accept");
-        if (previous != null)
+        if (compareVersions && previous != null)
         {
             var baseline = await Load(previous.SnapshotId);
             bool Included(FinanceRow r) => Month(r) == period && r.Error == null;
@@ -165,6 +168,24 @@ public sealed class FinanceSession : IAsyncDisposable
 
     private static string Hash(string org, int period, byte[] data) =>
         Digest(Encoding.UTF8.GetBytes($"oek-v1|{org}|{period}|{Digest(data)}"));
+
+    public async Task<IResult> Quarter(string organization, int year, int quarter)
+    {
+        if (!Organizations.Contains(organization)) return Results.Forbid();
+        if (!ValidPeriod(year, 1) || quarter is < 1 or > 4) return Results.BadRequest();
+        var first = year * 100 + (quarter - 1) * 3 + 1;
+        // Один снимок журнала для всех месяцев. Сами версии реестра неизменяемы.
+        var events = await db.Set<FinanceDecision>().AsNoTracking()
+            .Where(d => d.Organization == organization && d.Period >= first && d.Period < first + 3)
+            .OrderBy(d => d.Sequence).ToListAsync(ct);
+        var result = new List<QuarterMonth>(3);
+        for (var period = first; period < first + 3; period++)
+        {
+            var view = await View(organization, period, events.Where(e => e.Period == period).ToList(), compareVersions: false);
+            result.Add(QuarterMonth.From(view));
+        }
+        return Results.Ok(result);
+    }
 
     public async Task<IResult> Read(string organization, int year, int month)
     {
