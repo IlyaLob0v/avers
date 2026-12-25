@@ -26,6 +26,15 @@ public sealed class AversApp : WebApplicationFactory<Program>
     private readonly string _databaseFile = Path.Combine(Path.GetTempPath(), $"avers-server-test-{Guid.NewGuid():N}.db");
     private readonly string _databaseName = $"avers_test_{Guid.NewGuid():N}";
 
+    public async Task CreateWithCLocaleAsync()
+    {
+        await using var connection = new NpgsqlConnection($"{Postgres};Database=postgres;Pooling=False");
+        await connection.OpenAsync();
+        await using var create = new NpgsqlCommand(
+            $"CREATE DATABASE {_databaseName} TEMPLATE template0 ENCODING 'UTF8' LOCALE_PROVIDER libc LOCALE 'C'", connection);
+        await create.ExecuteNonQueryAsync();
+    }
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Testing");

@@ -128,8 +128,11 @@ public sealed class Debts
         foreach (var word in (filter?.Address ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
             var text = word.ToLowerInvariant();
-            subscribers = subscribers.Where(s => ("ул. " + s.House.Street.Name + ", д. " + s.House.Number + ", кв. " + s.Apartment)
-                .ToLower().Contains(text));
+            subscribers = db.Search.UseUnicodeCollation
+                ? subscribers.Where(s => EF.Functions.Collate("ул. " + s.House.Street.Name + ", д. " + s.House.Number + ", кв. " + s.Apartment,
+                    "pg_unicode_fast").ToLower().Contains(text))
+                : subscribers.Where(s => ("ул. " + s.House.Street.Name + ", д. " + s.House.Number + ", кв. " + s.Apartment)
+                    .ToLower().Contains(text));
         }
         var payments = db.Payments.AsNoTracking().Where(p => p.Year * 12 + p.Month <= dueMonth);
         if (filter?.IsLegalEntity is not null || filter?.HasCase is not null || !string.IsNullOrWhiteSpace(filter?.Address))

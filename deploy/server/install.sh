@@ -34,7 +34,12 @@ if [ ! -f "$env_file" ]; then
     db_password=$(openssl rand -hex 24)
     su postgres -c "psql -v ON_ERROR_STOP=1 -q" <<SQL
 CREATE ROLE avers LOGIN PASSWORD '$db_password';
+SELECT lower('ОМСК Ё') = 'омск ё' AS cyrillic_ok \gset
+\if :cyrillic_ok
 CREATE DATABASE avers OWNER avers ENCODING 'UTF8' TEMPLATE template0;
+\else
+CREATE DATABASE avers OWNER avers ENCODING 'UTF8' TEMPLATE template0 LOCALE_PROVIDER icu ICU_LOCALE 'ru';
+\endif
 SQL
     install -m 640 -o root -g avers /dev/null "$env_file"
     echo "ConnectionStrings__Avers=Host=localhost;Database=avers;Username=avers;Password=$db_password" > "$env_file"

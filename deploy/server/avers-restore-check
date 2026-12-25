@@ -24,14 +24,50 @@ if [ -n "$(find "$latest" -mmin +$((2 * 24 * 60)))" ]; then
     exit 1
 fi
 
+# Читаем только из архива, без распаковки на сервер и без вывода секретов в журнал.
+bundle=${latest%.dump}-files.tar.gz
+keys=var/lib/avers-server/keys
+ca=var/lib/caddy/.local/share/caddy/pki/authorities/local
+if [[ -e "$bundle" || -d "/$keys" || -d "/$ca" ]]; then
+    if [[ ! -s "$bundle" ]] || ! gzip -t -- "$bundle" || ! tar -tzf "$bundle" > /dev/null; then
+        echo "ОШИБКА: архив ключей отсутствует или повреждён: $bundle"
+        exit 1
+    fi
+    check_member() {
+        local size
+        if ! size=$(tar -xOzf "$bundle" --wildcards --no-wildcards-match-slash -- "$1" 2>/dev/null | wc -c) || (( size == 0 )); then
+            echo "ОШИБКА: архив ключей не содержит необходимых данных: $1"
+            exit 1
+        fi
+    }
+    if [[ -d "/$keys" ]]; then check_member "$keys/key-*.xml"; fi
+    if [[ -d "/$ca" ]]; then
+        check_member "$ca/root.crt"
+        check_member "$ca/root.key"
+    fi
+fi
+
 sql() { runuser -u postgres -- psql -X -q -t -A -v ON_ERROR_STOP=1 "$@"; }
 drop() { runuser -u postgres -- dropdb --if-exists "$check_db"; }
-runuser -u postgres -- createdb -E UTF8 -T template0 "$check_db"
+check_case() { sql -d "$1" <<< "SELECT lower('ОМСК Ё') = 'омск ё';"; }
+locale_options=()
+if [[ $(check_case postgres) != t ]]; then
+    locale_options=(--locale-provider=icu --icu-locale=ru)
+fi
+runuser -u postgres -- createdb -E UTF8 -T template0 "${locale_options[@]}" "$check_db"
 trap drop EXIT
 echo "Восстанавливаю $latest во временную базу $check_db…"
 if ! runuser -u postgres -- pg_restore --no-owner --no-privileges --exit-on-error -d "$check_db" < "$latest"; then
     echo "ОШИБКА: копия $latest не восстанавливается"
     exit 1
+fi
+
+if [[ $(check_case "$check_db") != t ]]; then
+    echo "ОШИБКА: после восстановления PostgreSQL не переводит кириллицу в нижний регистр. Проверьте локаль базы."
+    exit 1
+fi
+if [[ $(check_case avers) != t ]]; then
+    echo "ВНИМАНИЕ: рабочая база требует резервного поиска. До переноса проверьте локаль PostgreSQL." >&2
 fi
 
 failed=0
