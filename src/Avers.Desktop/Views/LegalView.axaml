@@ -30,6 +30,7 @@
       <Button Content="Уведомление выбранному" Command="{Binding Shell.GoCommand}" CommandParameter="{x:Static d:AppModule.Claim}"
               ToolTip.Tip="Уведомление должнику, выбранному в списке: вариант текста, правка и печать через Word" />
       <Button Content="Отчёт по должникам" Command="{Binding ExportDebtorsCommand}" />
+      <TextBlock Classes="hint" Text="Готовим отчёт…" IsVisible="{Binding ExportDebtorsCommand.IsRunning}" VerticalAlignment="Center" Margin="4,0,8,0" />
       <Button Content="Пакет документов для суда" Command="{Binding Shell.GoCommand}" CommandParameter="{x:Static d:AppModule.Claim}" />
     </WrapPanel>
     <Border DockPanel.Dock="Top" Classes="card" Padding="10,4,10,6">
@@ -58,6 +59,7 @@
         <CheckBox Content="Все дела, включая погашенные" IsChecked="{Binding ShowCourtHistory}"
                   VerticalAlignment="Bottom" Margin="8,0,0,0" ToolTip.Tip="Все судебные дела, включая погашенные" />
       </WrapPanel>
+      <TextBlock Text="{Binding FilterError}" IsVisible="{Binding FilterError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" Foreground="#A11C2B" TextWrapping="Wrap" Margin="0,6,0,0" />
       <TextBlock Classes="hint" TextWrapping="Wrap" IsVisible="{Binding ShowCourtHistory}" Text="Включены погашенные дела. Фильтры действуют. Все дела абонента доступны в карточке документов." />
       </StackPanel>
     </Border>
