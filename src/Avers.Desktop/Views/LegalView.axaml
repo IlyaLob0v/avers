@@ -58,6 +58,7 @@
         <CheckBox Content="Все дела, включая погашенные" IsChecked="{Binding ShowCourtHistory}"
                   VerticalAlignment="Bottom" Margin="8,0,0,0" ToolTip.Tip="Все судебные дела, включая погашенные" />
       </WrapPanel>
+      <TextBlock Text="{Binding FilterError}" IsVisible="{Binding FilterError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" Foreground="#A11C2B" TextWrapping="Wrap" Margin="0,6,0,0" />
       <TextBlock Classes="hint" TextWrapping="Wrap" IsVisible="{Binding ShowCourtHistory}" Text="Включены погашенные дела. Фильтры действуют. Все дела абонента доступны в карточке документов." />
       </StackPanel>
     </Border>

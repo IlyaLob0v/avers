@@ -1,4 +1,6 @@
 using System.Collections.ObjectModel;
+using System.Globalization;
+using System.Text.RegularExpressions;
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Platform.Storage;
@@ -58,6 +60,8 @@ public sealed partial class LegalViewModel(MainViewModel shell) : ObservableObje
     private int _requestVersion;
     private CancellationTokenSource? _pageCancellation;
     [ObservableProperty] private bool _isLoadingDebtors;
+    [ObservableProperty] private string? _filterError;
+    private DebtorFilter? _loadedFilter;
 
     public IReadOnlyList<string> CaseFilters { get; } = ["Любые", "Есть приказ", "Нет приказа"];
     public IReadOnlyList<string> ClientFilters { get; } = ["Все", "Физлица", "Юрлица"];
@@ -95,11 +99,30 @@ public sealed partial class LegalViewModel(MainViewModel shell) : ObservableObje
     private bool CanPreviousPage => !IsLoadingDebtors && _offset > 0;
     private bool CanNextPage => !IsLoadingDebtors && _offset + Debtors.Count < _totalCount;
 
-    private DebtorFilter CurrentFilter => new(
-        decimal.TryParse(DebtFrom.Trim(), System.Globalization.NumberStyles.Number, MainViewModel.Ru, out var sum) ? Math.Max(0, sum) : 0,
-        int.TryParse(UnpaidFrom.Trim(), out var months) ? Math.Max(0, months) : 0,
-        AddressFilter.Trim(), CaseFilter switch { "Есть приказ" => true, "Нет приказа" => false, _ => null },
-        ClientFilter switch { "Физлица" => false, "Юрлица" => true, _ => null }, ShowCourtHistory);
+    private bool CanUseFilter => !IsLoadingDebtors && _loadedFilter != null && Debtors.Count > 0;
+
+    private DebtorFilter? ReadFilter()
+    {
+        var amount = DebtFrom.Trim().Replace('\u00a0', ' ').Replace('\u202f', ' ').Replace(',', '.');
+        var sum = 0m;
+        if (amount.Length > 0 && (!Regex.IsMatch(amount, @"^(?:[0-9]+|[0-9]{1,3}(?: [0-9]{3})+)(?:\.[0-9]{1,2})?$")
+            || !decimal.TryParse(amount.Replace(" ", ""), NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out sum)))
+        {
+            FilterError = "В поле «Долг от» введите сумму от нуля, например 1 200,50.";
+            return null;
+        }
+        var months = 0;
+        if (!string.IsNullOrWhiteSpace(UnpaidFrom) &&
+            !int.TryParse(UnpaidFrom.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out months))
+        {
+            FilterError = "В поле «Неоплачено от» введите целое число месяцев от нуля.";
+            return null;
+        }
+        FilterError = null;
+        return new DebtorFilter(sum, months, AddressFilter.Trim(),
+            CaseFilter switch { "Есть приказ" => true, "Нет приказа" => false, _ => null },
+            ClientFilter switch { "Физлица" => false, "Юрлица" => true, _ => null }, ShowCourtHistory);
+    }
 
     partial void OnIsLoadingDebtorsChanged(bool value) => NotifyPaging();
 
@@ -108,6 +131,8 @@ public sealed partial class LegalViewModel(MainViewModel shell) : ObservableObje
         OnPropertyChanged(nameof(DebtorsCountText));
         PreviousPageCommand.NotifyCanExecuteChanged();
         NextPageCommand.NotifyCanExecuteChanged();
+        PrintAllClaimsCommand.NotifyCanExecuteChanged();
+        ExportDebtorsCommand.NotifyCanExecuteChanged();
     }
 
     private void FilterDebtors() => _ = ReloadFilteredAsync();
@@ -125,6 +150,12 @@ public sealed partial class LegalViewModel(MainViewModel shell) : ObservableObje
     internal async Task LoadPageAsync(int offset = 0)
     {
         if (!_savingCourtCase && !shell.TryLeaveEdits(() => LoadPageAsync(offset))) return;
+        _loadedFilter = null;
+        if (ReadFilter() is not { } filter)
+        {
+            Clear();
+            return;
+        }
         var version = ++_requestVersion;
         _pageCancellation?.Cancel();
         var cancellation = new CancellationTokenSource();
@@ -133,7 +164,7 @@ public sealed partial class LegalViewModel(MainViewModel shell) : ObservableObje
         IsLoadingDebtors = true;
         try
         {
-            var page = await shell.Store.LoadDebtsAsync(CurrentFilter, offset, cancellationToken: cancellation.Token);
+            var page = await shell.Store.LoadDebtsAsync(filter, offset, cancellationToken: cancellation.Token);
             if (version != _requestVersion) return;
             var houses = shell.Houses.ToDictionary(h => h.Id);
             _offset = page.Offset;
@@ -144,6 +175,7 @@ public sealed partial class LegalViewModel(MainViewModel shell) : ObservableObje
             {
                 Debtors.Clear();
                 foreach (var d in page.Debtors) Debtors.Add(new DebtorRow(d, houses[d.HouseId]));
+                _loadedFilter = filter;
                 SelectedDebtor = Debtors.FirstOrDefault(d => d.SubscriberId == keep) ?? Debtors.FirstOrDefault();
             }
             finally { _reloadingDebtors = false; _caseSelectionToRestore = null; }
@@ -176,6 +208,7 @@ public sealed partial class LegalViewModel(MainViewModel shell) : ObservableObje
 
     internal void Clear()
     {
+        _loadedFilter = null;
         ++_requestVersion;
         _pageCancellation?.Cancel();
         _offset = _totalCount = 0;
@@ -190,11 +223,12 @@ public sealed partial class LegalViewModel(MainViewModel shell) : ObservableObje
     private async Task<List<DebtorRow>?> LoadAllDebtorsAsync()
     {
         var user = shell.User;
-        if (user is null) return null;
+        if (user is null || !CanUseFilter || _loadedFilter is not { } filter) return null;
+        var version = _requestVersion;
         try
         {
-            var result = await shell.Store.LoadDebtsAsync(CurrentFilter, all: true);
-            if (shell.User != user) return null;
+            var result = await shell.Store.LoadDebtsAsync(filter, all: true);
+            if (shell.User != user || version != _requestVersion) return null;
             var houses = shell.Houses.ToDictionary(h => h.Id);
             return result.Debtors.Select(d => new DebtorRow(d, houses[d.HouseId])).ToList();
         }
@@ -390,7 +424,7 @@ public sealed partial class LegalViewModel(MainViewModel shell) : ObservableObje
     /// Уведомления всем, у кого не оплачено от <see cref="Billing.ClaimUnpaidMonths"/> месяцев, одним файлом Word.
     /// Без тех, по кому уже есть судебный приказ, и без расторгнутых договоров: им текст выбирают по одному.
     /// </summary>
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanUseFilter))]
     private async Task PrintAllClaims()
     {
         if (await LoadAllDebtorsAsync() is not { } all) return;
@@ -502,7 +536,7 @@ public sealed partial class LegalViewModel(MainViewModel shell) : ObservableObje
         }
     }
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanUseFilter))]
     private async Task ExportDebtors()
     {
         if (await LoadAllDebtorsAsync() is not { } rows) return;

@@ -419,30 +419,44 @@ public sealed class ServerModeTests : IAsyncDisposable
         Assert.Equal(Serialize(expected), Serialize(report));
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task Debtors_ExportIncludesAllFilteredPages()
     {
         var vm = await SignIn("lawyer");
         _server.WithDb(db =>
         {
             var house = db.Houses.First();
-            for (var i = 1; i <= 125; i++)
-                db.Subscribers.Add(new Subscriber { HouseId = house.Id, Account = $"EXPORT-{i}", LastName = "Проверка выгрузки" });
+            for (var i = 1; i <= 205; i++)
+                db.Subscribers.Add(new Subscriber
+                {
+                    HouseId = house.Id,
+                    Account = $"EXPORT-{i}",
+                    LastName = "Проверка выгрузки",
+                    Payments = [new YearPayment { Year = Year, Month = 1, Tariff = 12345.67m }]
+                });
             db.SaveChanges();
             return 0;
         });
         vm.GoCommand.Execute(AppModule.Legal);
         var screen = vm.LegalScreen;
+        screen.DebtFrom = "12 345,67";
         await screen.RefreshCommand.ExecuteAsync(null);
         Assert.Equal(Debts.PageSize, screen.Debtors.Count);
+        var accounts = screen.Debtors.Select(d => d.Account).ToList();
         await screen.NextPageCommand.ExecuteAsync(null);
         Assert.Contains("101–", screen.DebtorsCountText);
+        accounts.AddRange(screen.Debtors.Select(d => d.Account));
+        await screen.NextPageCommand.ExecuteAsync(null);
+        Assert.Equal(5, screen.Debtors.Count);
+        accounts.AddRange(screen.Debtors.Select(d => d.Account));
+        Assert.Equal(205, accounts.Distinct().Count());
         string? opened = null;
         vm.OpenFile = path => opened = path;
         await screen.ExportDebtorsCommand.ExecuteAsync(null);
         using var book = new ClosedXML.Excel.XLWorkbook(opened!);
-        var accounts = book.Worksheet(1).Column(3).CellsUsed().Select(c => c.GetString()).ToList();
-        Assert.All(Enumerable.Range(1, 125), i => Assert.Contains($"EXPORT-{i}", accounts));
+        var sheet = book.Worksheet(1);
+        Assert.Equal(accounts, sheet.Column(3).CellsUsed().Skip(1).Select(c => c.GetString()));
+        Assert.Equal(205 * 12345.67m, sheet.Column(4).CellsUsed().Skip(1).Sum(c => c.GetValue<decimal>()));
     }
 
     [Fact]
