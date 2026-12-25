@@ -93,7 +93,7 @@ public static class SubscriberEndpoints
         SearchMode mode = SearchMode.Address, string? q = null,
         string? street = null, string? house = null, string? apartment = null, string? section = null)
     {
-        var (query, field, error) = SubscriberSearch.Where(db.Subscribers.AsNoTracking(), mode, q, street, house, apartment, section);
+        var (query, field, error) = SubscriberSearch.Where(db.Subscribers.AsNoTracking(), mode, q, street, house, apartment, section, db.Search.UseUnicodeCollation);
         if (query is null)
             return TypedResults.ValidationProblem(new Dictionary<string, string[]> { [field] = [error] });
 
@@ -105,8 +105,8 @@ public static class SubscriberEndpoints
 
         var today = time.Today();
         var dueMonth = Billing.LastDueMonth(today);
-        var account = mode == SearchMode.Account ? (q ?? "").Trim().ToLower() : "";
-        var found = await SubscriberSearch.Results(query, account, dueMonth).ToListAsync(ct);
+        var account = mode == SearchMode.Account ? (q ?? "").Trim().ToLowerInvariant() : "";
+        var found = await SubscriberSearch.Results(query, account, dueMonth, db.Search.UseUnicodeCollation).ToListAsync(ct);
         return TypedResults.Ok(found.Select(x => new SubscriberListItem(
             x.Subscriber.Id, x.Subscriber.Account, x.Subscriber.InnerCode, x.Subscriber.FullName, x.Subscriber.HouseId,
             x.Subscriber.House.AddressLine, x.Subscriber.Apartment, Math.Max(0, x.Balance), x.Subscriber.Section)).ToList());

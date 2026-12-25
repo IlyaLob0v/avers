@@ -3,9 +3,18 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Avers.Data;
 
+// Настройка одного сервера, определяется один раз после открытия его базы.
+public sealed class SearchSettings
+{
+    public bool UseUnicodeCollation { get; set; }
+}
+
 public sealed class AversDbContext : DbContext
 {
-    public AversDbContext(DbContextOptions<AversDbContext> options) : base(options) { }
+    public AversDbContext(DbContextOptions<AversDbContext> options, SearchSettings? search = null) : base(options) =>
+        Search = search ?? new();
+
+    public SearchSettings Search { get; }
 
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {

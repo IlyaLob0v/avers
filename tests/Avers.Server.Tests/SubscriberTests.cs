@@ -125,6 +125,26 @@ public class SubscriberTests
         Assert.All(found!, s => Assert.Equal("ул. Авангардная, д. 12", s.Address));
     }
 
+    [PostgresFact]
+    public async Task Cyrillic_WithCLocale_FindsSameApartmentHouseAndDebtor()
+    {
+        await using var app = new AversApp();
+        await app.CreateWithCLocaleAsync();
+        using var client = await app.LoginAsync("admin");
+        foreach (var street in new[] { "АВАНГАРДНАЯ", "авангардная" })
+        {
+            var matches = await client.GetFromJsonAsync<List<SubscriberListItem>>(
+                $"/api/subscribers?mode=Address&street={street}&house=12&apartment=3");
+            Assert.Equal("1200003", Assert.Single(matches!).Account);
+            var debts = await client.GetFromJsonAsync<Debts>($"/api/debts?address={street}");
+            Assert.Contains(debts!.Debtors, d => d.Account == "1200003");
+        }
+        var persons = await client.GetFromJsonAsync<List<SubscriberListItem>>("/api/subscribers?mode=Surname&q=КОЗЛОВ");
+        Assert.Equal("1200003", Assert.Single(persons!).Account);
+        var houses = await client.GetFromJsonAsync<List<HouseDto>>("/api/mobile/houses?street=ВОЛ&house=19а");
+        Assert.Equal("19А", Assert.Single(houses!).Number);
+    }
+
     [Fact]
     public async Task Search_ByAccount_FindsCardWithSameDebt()
     {

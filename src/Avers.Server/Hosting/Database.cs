@@ -34,6 +34,7 @@ public static class DatabaseSetup
                 "или в переменной окружения ConnectionStrings__Avers, не в appsettings.json.");
 
         builder.Services.AddSingleton(options);
+        builder.Services.AddSingleton<SearchSettings>();
         builder.Services.AddAversDbContext(options.Provider, connectionString);
         builder.Services.AddHealthChecks().AddCheck<DatabaseHealthCheck>("database");
     }
@@ -54,6 +55,13 @@ public static class DatabaseSetup
         {
             await db.Database.EnsureCreatedAsync();
             SqliteSchema.EnsureRevisions(db);
+        }
+        if (db.Database.IsNpgsql())
+        {
+            db.Search.UseUnicodeCollation = !await db.Database.SqlQueryRaw<bool>(
+                """SELECT lower('ОМСК Ё') = 'омск ё' AS "Value" """).SingleAsync();
+            if (db.Search.UseUnicodeCollation)
+                app.Logger.LogWarning("База не переводит кириллицу в нижний регистр. Используется резервный поиск. Проверьте локаль PostgreSQL до переноса.");
         }
         if (StartupWarning(options) is { } warning)
             app.Logger.LogWarning("{Warning}", warning);

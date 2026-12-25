@@ -45,10 +45,8 @@ public static class MobileEndpoints
         });
         var words = (q ?? "").ToLowerInvariant().Replace('ё', 'е').Replace('.', ' ').Replace(',', ' ')
             .Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-        // В том числе в PostgreSQL 18 с системной locale C нужен Unicode-регистр кириллицы.
-        var postgres = db.Database.IsNpgsql();
         foreach (var word in words.Distinct())
-            matches = postgres
+            matches = db.Search.UseUnicodeCollation
                 ? matches.Where(h => EF.Functions.Collate(h.Address, "pg_unicode_fast").ToLower().Replace("ё", "е").Contains(word))
                 : matches.Where(h => h.Address.ToLower().Replace("ё", "е").Contains(word));
 
@@ -100,13 +98,15 @@ public static class MobileEndpoints
     private static async Task<Ok<List<HouseDto>>> Search(
         AversDbContext db, CancellationToken ct, string? street = null, string? house = null)
     {
-        var streetName = (street ?? "").Trim().ToLower();
-        var number = (house ?? "").Trim().ToLower();
+        var streetName = (street ?? "").Trim().ToLowerInvariant();
+        var number = (house ?? "").Trim().ToLowerInvariant();
         if (streetName.Length == 0)
             return TypedResults.Ok(new List<HouseDto>());
 
+        var unicode = db.Search.UseUnicodeCollation;
         var houses = await db.Houses.AsNoTracking().Include(h => h.Street)
-            .Where(h => h.Street.Name.ToLower().StartsWith(streetName) && h.Number.ToLower().StartsWith(number))
+            .Where(h => (unicode ? EF.Functions.Collate(h.Street.Name, "pg_unicode_fast") : h.Street.Name).ToLower().StartsWith(streetName)
+                && (unicode ? EF.Functions.Collate(h.Number, "pg_unicode_fast") : h.Number).ToLower().StartsWith(number))
             .ToListAsync(ct);
         return TypedResults.Ok(houses
             .OrderBy(h => h.Street.Name).ThenBy(h => h.Number, NaturalOrder.Instance)

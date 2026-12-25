@@ -16,8 +16,8 @@ public static class SubscriberSearch
     public sealed record Match(Subscriber Subscriber, decimal Balance);
 
     /// <summary>Только поля списка. Локальному клиенту при выборе не нужны даже итоги платежей.</summary>
-    public static IQueryable<Match> Results(IQueryable<Subscriber> query, string account, int? dueMonth = null) =>
-        query.OrderByDescending(s => account != "" && s.Account.ToLower() == account)
+    public static IQueryable<Match> Results(IQueryable<Subscriber> query, string account, int? dueMonth = null, bool unicode = false) =>
+        query.OrderByDescending(s => account != "" && (unicode ? EF.Functions.Collate(s.Account, "pg_unicode_fast") : s.Account).ToLower() == account)
             .ThenBy(s => s.LastName).ThenBy(s => s.Id).Take(MaxResults)
             .Select(s => new Match(new Subscriber
             {
@@ -38,17 +38,20 @@ public static class SubscriberSearch
 
     /// <summary>Отбор абонентов; <c>Error</c> — что не так с запросом (поле и текст для сотрудника), тогда отбора нет.</summary>
     public static (IQueryable<Subscriber>? Query, string Field, string Error) Where(
-        IQueryable<Subscriber> query, SearchMode mode, string? q, string? street, string? house, string? apartment, string? section = null)
+        IQueryable<Subscriber> query, SearchMode mode, string? q, string? street, string? house, string? apartment, string? section = null,
+        bool unicode = false)
     {
-        var text = (q ?? "").Trim().ToLower();
+        var text = (q ?? "").Trim().ToLowerInvariant();
         switch (mode)
         {
             case SearchMode.Address:
-                var streetName = (street ?? "").Trim().ToLower();
-                var houseNumber = (house ?? "").Trim().ToLower();
+                var streetName = (street ?? "").Trim().ToLowerInvariant();
+                var houseNumber = (house ?? "").Trim().ToLowerInvariant();
                 if (streetName.Length == 0 || houseNumber.Length == 0)
                     return (null, "street", "Для поиска по адресу нужны улица и дом.");
-                query = query.Where(s => s.House.Street.Name.ToLower().StartsWith(streetName) && s.House.Number.ToLower() == houseNumber);
+                query = query.Where(s =>
+                    (unicode ? EF.Functions.Collate(s.House.Street.Name, "pg_unicode_fast") : s.House.Street.Name).ToLower().StartsWith(streetName)
+                    && (unicode ? EF.Functions.Collate(s.House.Number, "pg_unicode_fast") : s.House.Number).ToLower() == houseNumber);
                 if (!string.IsNullOrWhiteSpace(section))
                 {
                     var sectionNumber = section.Trim();
@@ -65,8 +68,8 @@ public static class SubscriberSearch
                     return (null, "q", "Введите фамилию.");
                 // Короткую фамилию (Ли, Ким) ищем целиком, иначе по трём буквам нашлись бы сотни.
                 return (text.Length < 4
-                    ? query.Where(s => s.LastName.ToLower() == text)
-                    : query.Where(s => s.LastName.ToLower().StartsWith(text)), "", "");
+                    ? query.Where(s => (unicode ? EF.Functions.Collate(s.LastName, "pg_unicode_fast") : s.LastName).ToLower() == text)
+                    : query.Where(s => (unicode ? EF.Functions.Collate(s.LastName, "pg_unicode_fast") : s.LastName).ToLower().StartsWith(text)), "", "");
             case SearchMode.Phone:
                 // Номер звонящего в любой записи: «+7 (983) 623-31-22», «8-983-623-3122» или последние цифры.
                 // Код страны (+7 или 8) отбрасывается: сравниваются последние десять цифр.
@@ -82,10 +85,11 @@ public static class SubscriberSearch
                     return (null, "q", "Введите, что искать.");
                 return (mode switch
                 {
-                    SearchMode.Account => query.Where(s => s.Account.ToLower().Contains(text)),
-                    SearchMode.InnerCode => query.Where(s => s.InnerCode.ToLower().Contains(text)),
-                    SearchMode.Contract => query.Where(s => s.ContractNumber.ToLower().Contains(text)),
-                    _ => query.Where(s => s.PzhreuIndex.ToLower().Contains(text) || s.PzhreuAccount.ToLower().Contains(text))
+                    SearchMode.Account => query.Where(s => (unicode ? EF.Functions.Collate(s.Account, "pg_unicode_fast") : s.Account).ToLower().Contains(text)),
+                    SearchMode.InnerCode => query.Where(s => (unicode ? EF.Functions.Collate(s.InnerCode, "pg_unicode_fast") : s.InnerCode).ToLower().Contains(text)),
+                    SearchMode.Contract => query.Where(s => (unicode ? EF.Functions.Collate(s.ContractNumber, "pg_unicode_fast") : s.ContractNumber).ToLower().Contains(text)),
+                    _ => query.Where(s => (unicode ? EF.Functions.Collate(s.PzhreuIndex, "pg_unicode_fast") : s.PzhreuIndex).ToLower().Contains(text)
+                        || (unicode ? EF.Functions.Collate(s.PzhreuAccount, "pg_unicode_fast") : s.PzhreuAccount).ToLower().Contains(text))
                 }, "", "");
         }
     }
