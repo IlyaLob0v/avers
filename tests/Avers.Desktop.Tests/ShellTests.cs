@@ -727,13 +727,13 @@ public class ShellTests
     }
 
     [AvaloniaFact]
-    public void Debtors_ExportToExcel()
+    public async Task Debtors_ExportToExcel()
     {
         using var app = new DesktopApp("lawyer");
         string? opened = null;
         app.Vm.OpenFile = path => opened = path;
 
-        app.Vm.LegalScreen.ExportDebtorsCommand.Execute(null);
+        await app.Vm.LegalScreen.ExportDebtorsCommand.ExecuteAsync(null);
 
         using var book = new ClosedXML.Excel.XLWorkbook(opened!);
         Assert.Equal(app.Vm.LegalScreen.Debtors.Count, book.Worksheet(1).RowsUsed().Count() - 2);
@@ -770,7 +770,7 @@ public class ShellTests
     }
 
     [AvaloniaFact]
-    public void Debtors_FilterBySumMonthsAddressAndCase_ExportsSelection()
+    public async Task Debtors_FilterBySumMonthsAddressAndCase_ExportsSelection()
     {
         using var app = new DesktopApp("lawyer");
         var screen = app.Vm.LegalScreen;
@@ -791,9 +791,24 @@ public class ShellTests
         Assert.All(screen.Debtors, d => Assert.Contains(street, d.Address));
         Assert.Equal($"1–{screen.Debtors.Count} из {screen.Debtors.Count}", screen.DebtorsCountText);
 
-        screen.ExportDebtorsCommand.Execute(null);
+        await screen.ExportDebtorsCommand.ExecuteAsync(null);
         using var book = new ClosedXML.Excel.XLWorkbook(opened!);
         Assert.Equal(screen.Debtors.Count, book.Worksheet(1).RowsUsed().Count() - 2);
+    }
+
+    [AvaloniaFact]
+    public async Task Debtors_ChangingSelectionDuringExportDoesNotOpenStaleReport()
+    {
+        using var app = new DesktopApp("lawyer");
+        var screen = app.Vm.LegalScreen;
+        string? opened = null;
+        app.Vm.OpenFile = path => opened = path;
+        var export = screen.ExportDebtorsCommand.ExecuteAsync(null);
+        Assert.True(screen.ExportDebtorsCommand.IsRunning);
+        screen.DebtFrom = "ошибка";
+        await export;
+        Assert.Null(opened);
+        Assert.False(screen.ExportDebtorsCommand.IsRunning);
     }
 
     [AvaloniaFact]

@@ -540,10 +540,27 @@ public sealed partial class LegalViewModel(MainViewModel shell) : ObservableObje
     private async Task ExportDebtors()
     {
         if (await LoadAllDebtorsAsync() is not { } rows) return;
-        shell.Export("должники", "отчёт по должникам", path => XlsxTable.Write(path,
-            $"Должники на {shell.Today:dd.MM.yyyy}, по выбранным условиям: {rows.Count}",
-            ["ФИО", "Адрес", "Лиц. счёт", "Долг, руб.", "Неоплачено мес.", "Последняя оплата", "Судебный приказ"],
-            rows.Select(d => new object?[] { d.FullName, d.Address, d.Account, d.Debt, d.Unpaid, d.OldPayer ? d.LastPay + " (≥ 3 лет)" : d.LastPay, d.Case })));
+        var version = _requestVersion;
+        var user = shell.User;
+        var title = $"Должники на {shell.Today:dd.MM.yyyy}, по выбранным условиям: {rows.Count}";
+        try
+        {
+            var dir = Directory.CreateDirectory(AversPaths.FilesDirectory);
+            var temporary = Path.Combine(dir.FullName, $"должники-{Guid.NewGuid():N}.xlsx");
+            try
+            {
+                await Task.Run(() => XlsxTable.Write(temporary, title,
+                    ["ФИО", "Адрес", "Лиц. счёт", "Долг, руб.", "Неоплачено мес.", "Последняя оплата", "Судебный приказ"],
+                    rows.Select(d => new object?[] { d.FullName, d.Address, d.Account, d.Debt, d.Unpaid, d.OldPayer ? d.LastPay + " (≥ 3 лет)" : d.LastPay, d.Case })));
+                if (version != _requestVersion || shell.User != user) return;
+                shell.Export("должники", "отчёт по должникам", path => File.Move(temporary, path, overwrite: true));
+            }
+            finally { File.Delete(temporary); }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            if (version == _requestVersion && shell.User == user) shell.Status = $"Не удалось сохранить отчёт: {e.Message}";
+        }
     }
 
     public ObservableCollection<DocumentInfo> Documents { get; } = [];

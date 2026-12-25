@@ -30,6 +30,7 @@
       <Button Content="Уведомление выбранному" Command="{Binding Shell.GoCommand}" CommandParameter="{x:Static d:AppModule.Claim}"
               ToolTip.Tip="Уведомление должнику, выбранному в списке: вариант текста, правка и печать через Word" />
       <Button Content="Отчёт по должникам" Command="{Binding ExportDebtorsCommand}" />
+      <TextBlock Classes="hint" Text="Готовим отчёт…" IsVisible="{Binding ExportDebtorsCommand.IsRunning}" VerticalAlignment="Center" Margin="4,0,8,0" />
       <Button Content="Пакет документов для суда" Command="{Binding Shell.GoCommand}" CommandParameter="{x:Static d:AppModule.Claim}" />
     </WrapPanel>
     <Border DockPanel.Dock="Top" Classes="card" Padding="10,4,10,6">
