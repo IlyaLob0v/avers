@@ -8,7 +8,7 @@ mode=${1:-check}
 [[ $mode == check || $mode == export ]] || die 'Режим check или export.'
 [[ $(uname -s) == Linux ]] || die 'Запустите на Linux-сервере Oracle.'
 [[ -n ${ORACLE_SID:-} && -z ${TWO_TASK:-} && -z ${LOCAL:-} ]] || die 'Нужен локальный ORACLE_SID без TWO_TASK и LOCAL.'
-for tool in sqlplus expdp sha256sum df stat mktemp; do
+for tool in sqlplus expdp sha256sum df stat mktemp cmp awk sed grep; do
   command -v "$tool" >/dev/null || die "Не найден $tool. Проверьте окружение Oracle."
 done
 login=${2:-}
@@ -17,7 +17,7 @@ if [[ -z $login ]]; then read -r -p 'Выданный логин Oracle без �
 dir=${JACK_DIRECTORY:-DATA_PUMP_DIR}
 [[ $dir =~ ^[A-Z][A-Z0-9_]*$ ]] || die 'Нужно имя каталога Oracle заглавными буквами.'
 out=${3:-"$HOME/avers-export"}
-[[ $out == /* && ! -L $out ]] || die 'Нужен абсолютный путь к закрытой папке.'
+[[ $out == /* && ! -L $out && $out != /tmp && $out != /tmp/* ]] || die 'Нужен абсолютный путь к закрытой папке вне /tmp.'
 mkdir -p -m 700 -- "$out"
 [[ -O $out && $(stat -c %a "$out") == 700 ]] || die 'Выберите собственную закрытую папку с правами 700.'
 work=$(mktemp -d "$out/run_$(date +%Y%m%d_%H%M%S)_XXXXXX")

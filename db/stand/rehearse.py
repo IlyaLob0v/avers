@@ -40,18 +40,20 @@ def verify(folder, checksum, dbid, destination=None):
     control = folder / "SHA256SUMS"
     require(control.stat().st_size <= 1024 and (folder / "snapshot.txt").stat().st_size <= 4096,
             "Неверный размер контрольных данных.")
-    require(re.fullmatch("[0-9a-fA-F]{64}", checksum or "") and digest(control) == checksum.lower(),
+    manifest = control.read_bytes()
+    require(re.fullmatch("[0-9a-fA-F]{64}", checksum or "") and hashlib.sha256(manifest).hexdigest() == checksum.lower(),
             "SHA-256 списка не совпадает. Запросите исходное значение у администратора.")
-    lines = control.read_text(encoding="ascii").splitlines()
+    lines = manifest.decode("ascii").splitlines()
     require(len(lines) == len(FILES), "Неполный список SHA256SUMS.")
     hashes = {}
     for name, line in zip(FILES, lines):
-        require(re.fullmatch(r"[a-f0-9]{64}  " + re.escape(name), line), "Неверная запись SHA256SUMS: " + name)
+        require(re.fullmatch(r"[a-f0-9]{64} [ *]" + re.escape(name), line), "Неверная запись SHA256SUMS: " + name)
         hashes[name] = line[:64]
-    for name in ("snapshot.txt", "jack.log"):
-        require(digest(folder / name) == hashes[name], "Не совпала сумма " + name)
+    snapshot = (folder / "snapshot.txt").read_bytes()
+    require(hashlib.sha256(snapshot).hexdigest() == hashes["snapshot.txt"], "Не совпала сумма snapshot.txt")
+    require(digest(folder / "jack.log") == hashes["jack.log"], "Не совпала сумма jack.log")
     fields = {}
-    for line in (folder / "snapshot.txt").read_text(encoding="ascii").splitlines():
+    for line in snapshot.decode("ascii").splitlines():
         key, sep, value = line.partition("=")
         require(sep and key not in fields and value, "Повреждены сведения о снимке.")
         fields[key] = value
@@ -114,6 +116,10 @@ def run_stand(args):
     config = json.loads(subprocess.check_output(compose + ["config", "--format", "json"], **opts))
     require(config.get("name") == project and config["networks"]["default"].get("internal") and
             all(not s.get("ports") for s in config["services"].values()), "Нет изоляции сети. Запуск отменён.")
+    if not demo:
+        for service in config["services"].values():
+            subprocess.run(["docker", "image", "inspect", service["image"]], stdout=subprocess.DEVNULL,
+                           check=True, **opts)
     report = work / "result.txt"
     report.write_text("Проект " + project + "\n", encoding="utf-8")
     def record(text):
@@ -129,6 +135,8 @@ def run_stand(args):
         record("{}: код {}, {:.1f} с".format(name, result.returncode, time.monotonic() - start))
         require(result.returncode == 0, "Не прошёл этап " + name + ". См. локальный журнал " + name + ".log")
     stand = ["bash", "db/stand/stand.sh"]
+    if fields:
+        record("JACK, DBID {dbid}, SCN {scn}, таблиц {tables}, МиБ {mb}.".format(**fields))
     try:
         step("up", stand + ["up"])
         sqlplus = compose + ["exec", "-T", "oracle-legacy", "bash", "-c", "sqlplus -s -L / as sysdba"]
@@ -148,6 +156,13 @@ exit success
             step("selftest", stand + ["selftest"])
             require("САМОПРОВЕРКА ПРОЙДЕНА" in (work / "selftest.log").read_text(encoding="utf-8", errors="replace"),
                     "Не подтверждено окончание репетиции.")
+            # Run the same inventory queries against the three synthetic tables.
+            probe = (ROOT / "db/legacy/pilot/probe.sql").read_text(encoding="ascii")
+            probe = probe.replace("owner='JACK'", "owner='AVERS_DEMO'").replace("&1", "AVERS_WORK")
+            step("probe", sqlplus[:-1] + ["cd /dumps/oracle && sqlplus -s -L / as sysdba"],
+                 "whenever sqlerror exit failure\nalter session set container=FREEPDB1;\n" + probe)
+            require("tables=3" in (dumps / "oracle/probe.txt").read_text().splitlines(),
+                    "Число учебных таблиц не подтверждено.")
         else:
             step("import", stand + ["import", "jack.dmp"])
             step("tables", sqlplus, """whenever sqlerror exit failure
