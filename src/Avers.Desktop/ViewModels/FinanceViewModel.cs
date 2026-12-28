@@ -99,8 +99,13 @@ public sealed partial class FinanceViewModel(MainViewModel shell) : ObservableOb
             if (bank.OrderDate.Year != Year || bank.OrderDate.Month != MonthIndex + 1)
                 totals += " · Дата поручения вне выбранного месяца";
             if (MatchedCredit is { } matched && RecipientAccount.Length == 20)
+            {
+                var payer = string.IsNullOrWhiteSpace(matched.Payer) ? "не указан в выписке" : matched.Payer;
+                var purpose = string.IsNullOrWhiteSpace(matched.Purpose) ? "не указано в выписке" : matched.Purpose;
                 return totals + $" · Зачислено {matched.Posted:dd.MM.yyyy} на …{RecipientAccount[^4..]}: {matched.Amount:N2} ₽" +
-                    (matched.Amount == bank.Net ? " · Сумма, счёт, номер и дата совпадают. Проверьте плательщика и назначение." : $" · Расхождение с выпиской {matched.Amount - bank.Net:N2} ₽");
+                    (matched.Amount == bank.Net ? " · Сумма, счёт, номер и дата совпадают. Проверьте плательщика и назначение." : $" · Расхождение с выпиской {matched.Amount - bank.Net:N2} ₽") +
+                    $"\nПлательщик: {payer}\nНазначение платежа: {purpose}";
+            }
             if (string.IsNullOrWhiteSpace(StatementCredit)) return totals;
             if (!decimal.TryParse(StatementCredit.Trim().Replace(',', '.'), NumberStyles.AllowDecimalPoint,
                 CultureInfo.InvariantCulture, out var credit) || decimal.Round(credit, 2) != credit)

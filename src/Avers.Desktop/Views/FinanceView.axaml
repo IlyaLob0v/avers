@@ -170,7 +170,9 @@
             <Button Content="Сверить выписку TXT" Command="{Binding CheckStatementCommand}" IsEnabled="{Binding Bank, Converter={x:Static conv:ObjectConverters.IsNotNull}}" />
             <TextBox Width="220" Text="{Binding StatementCredit}" PlaceholderText="Вручную, зачислено ₽" AutomationProperties.Name="Зачисление по выписке вручную" MaxLength="18" IsEnabled="{Binding Bank, Converter={x:Static conv:ObjectConverters.IsNotNull}}" />
           </WrapPanel>
-          <TextBlock Grid.Row="2" Text="{Binding BankSummary}" TextWrapping="Wrap" FontWeight="SemiBold" />
+          <ScrollViewer Grid.Row="2" MaxHeight="110" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+            <SelectableTextBlock Text="{Binding BankSummary}" TextWrapping="Wrap" FontWeight="SemiBold" />
+          </ScrollViewer>
           <DataGrid Grid.Row="3" ItemsSource="{Binding Bank.Transfers}" AutoGenerateColumns="False" IsReadOnly="True">
             <DataGrid.Columns>
               <DataGridTextColumn Header="Дата" Binding="{Binding Date, StringFormat='{}{0:dd.MM.yyyy}'}" Width="115" />
