@@ -2,13 +2,16 @@
 -- Данные синтетические. Запуск — run-tests.sh (локально и в CI).
 \set ON_ERROR_STOP 1
 set client_min_messages = warning;
+do $$ begin
+    if current_database() !~ '^avers_recon_test_[0-9_]+$' then
+        raise exception 'Нужна отдельная тестовая база. Запустите run-tests.sh';
+    end if;
+end $$;
 
 \ir ../01-recon-schema.sql
 \ir ../02-fingerprint.sql
 \ir ../03-encoding.sql
 \ir ../04-business-checks.sql
--- Повтор после прерванного теста не должен наследовать контрольные запросы прошлого прогона.
-update recon.business_check set query = null;
 
 drop schema if exists legacy_test cascade;
 create schema legacy_test;
@@ -106,6 +109,7 @@ end $$;
 do $$
 declare
     r record;
+    bad_query text;
 begin
     select * into strict r from recon.run_business_checks() where code = 'oek_2026_08';
     assert r.status = 'запрос не задан';
@@ -115,6 +119,22 @@ begin
     assert r.status = 'совпадает', r.status;
     select * into strict r from recon.run_business_checks() where code = 'total_2026_08';
     assert r.status = 'РАСХОЖДЕНИЕ', r.status;
+    foreach bad_query in array array[
+        'select 4914739.57 union all select 0',
+        'select 4914739.57 as n, 0 as n',
+        'select 4914739.57 where false',
+        'select null::numeric',
+        'select ''4914739.57''::text',
+        'update recon.business_check set expected = 0 where code = ''total_2026_08'' returning 4914739.57'
+    ] loop
+        update recon.business_check set query = bad_query where code = 'oek_2026_08';
+        select * into strict r from recon.run_business_checks() where code = 'oek_2026_08';
+        assert r.status like 'ошибка запроса:%' and r.actual is null and r.difference is null, bad_query;
+    end loop;
+    assert (select expected from recon.business_check where code = 'total_2026_08') = 5669697.49;
+    update recon.business_check set query = E' \t\n' where code = 'oek_2026_08';
+    select * into strict r from recon.run_business_checks() where code = 'oek_2026_08';
+    assert r.status = 'запрос не задан', r.status;
     update recon.business_check set query = null;
 end $$;
 

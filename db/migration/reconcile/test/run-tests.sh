@@ -1,12 +1,22 @@
 #!/usr/bin/env bash
 # Автотесты сверки (db/migration/reconcile) на чистом PostgreSQL, без Oracle.
-# Подключение — стандартными переменными PGHOST, PGPORT, PGUSER, PGPASSWORD, PGDATABASE.
+# Нужна роль с CREATEDB. В исходной базе не меняем контрольные запросы и схемы.
 #   PGHOST=localhost PGUSER=avers PGPASSWORD=avers_dev PGDATABASE=avers bash db/migration/reconcile/test/run-tests.sh
 set -euo pipefail
 export PGOPTIONS="${PGOPTIONS:-} -c client_min_messages=warning"
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 work="$(mktemp -d)"
-trap 'rm -rf "$work"' EXIT
+maintenance="${PGDATABASE:-postgres}"
+test_db="avers_recon_test_$$_${RANDOM}_$RANDOM"
+created=false
+cleanup() {
+  rm -rf "$work"
+  if [[ $created == true ]]; then dropdb --maintenance-db="$maintenance" "$test_db"; fi
+}
+trap cleanup EXIT
+createdb --maintenance-db="$maintenance" --template=template0 "$test_db"
+created=true
+export PGDATABASE="$test_db"
 
 echo "== 1. Функции сверки"
 psql -X -q -v ON_ERROR_STOP=1 -f "$here/test.sql"
@@ -48,6 +58,13 @@ if psql -X -q -v schema=legacy_e2e -v oracle_csv="$work/oracle.csv" -f "$here/..
   exit 1
 fi
 grep -q 'Бухгалтерская сверка не пройдена' "$work/bad-business.txt"
+echo "== 4а. Первая строка совпадает, но итогов несколько"
+psql -X -q -v ON_ERROR_STOP=1 -c "update recon.business_check set query = 'select ' || expected::text || ' union all select 0' where code = 'total_2026_08'"
+if psql -X -q -v schema=legacy_e2e -v oracle_csv="$work/oracle.csv" -f "$here/../run.sql" >"$work/multiple.txt" 2>&1; then
+  echo "ОШИБКА: run.sql принял несколько контрольных сумм вместо одной" >&2
+  exit 1
+fi
+grep -q 'Бухгалтерская сверка не пройдена' "$work/multiple.txt"
 psql -X -q -c "update recon.business_check set query = 'select ' || expected::text"
 
 echo "== 5. Полный прогон run.sql: расхождение → код не 0"
@@ -67,5 +84,4 @@ if psql -X -q -v schema=legacy_nothing -v oracle_csv="$work/oracle.csv" -f "$her
 fi
 grep -q 'сверять нечего' "$work/empty.txt"
 
-psql -X -q -c "drop schema legacy_e2e cascade" -c "drop schema recon cascade"
 echo "Все тесты сверки пройдены."

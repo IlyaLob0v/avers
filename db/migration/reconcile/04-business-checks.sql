@@ -1,9 +1,8 @@
 -- Сверка с цифрами бухгалтерии. Повторяемый скрипт.
 --
 -- Эталоны — из бумажной сверки бухгалтерии (docs/04-db-migration-plan.md, раздел 5).
--- Запрос, который считает ту же цифру по перенесённым данным, пока НЕ ЗАДАН: структура JACK неизвестна.
--- Его впишут после разбора DDL (db/migration/mapping.md). До этого проверки помечаются «запрос не задан».
--- Запрос должен вернуть одно число, например:
+-- Запросы к реальной копии JACK требуют подтверждения бухгалтерией (db/migration/mapping.md).
+-- Каждый запрос должен вернуть ровно одну строку с одним числом, например:
 --   update recon.business_check set query = 'select sum(...) from legacy.... where ...' where code = 'oek_2026_08';
 
 create table if not exists recon.business_check (
@@ -24,9 +23,11 @@ on conflict (code) do nothing;
 
 create or replace function recon.run_business_checks()
 returns table (code text, title text, period text, expected numeric, actual numeric, difference numeric, status text)
-language plpgsql as $$
+language plpgsql stable as $$
 declare
     b record;
+    result_row record;
+    amount json;
 begin
     for b in select * from recon.business_check order by code loop
         code := b.code;
@@ -35,14 +36,22 @@ begin
         expected := b.expected;
         actual := null;
         difference := null;
-        if b.query is null then
+        if b.query is null or b.query ~ '^[[:space:]]*$' then
             status := 'запрос не задан';
         else
             begin
-                execute b.query into actual;
+                -- STRICT проверяет строки, а json_each сохраняет даже одноимённые столбцы.
+                execute b.query into strict result_row;
+                select value into strict amount from json_each(row_to_json(result_row));
+                if json_typeof(amount) <> 'number' then
+                    raise exception 'Ожидалась числовая сумма без NULL';
+                end if;
+                actual := amount::text::numeric;
                 difference := actual - b.expected;
                 status := case when difference = 0 then 'совпадает' else 'РАСХОЖДЕНИЕ' end;
-            exception when others then
+            exception when no_data_found or too_many_rows then
+                status := 'ошибка запроса: ожидается одна строка и один столбец с суммой';
+            when others then
                 status := 'ошибка запроса: ' || sqlerrm;
             end;
         end if;
