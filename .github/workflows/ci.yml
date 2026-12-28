@@ -146,6 +146,8 @@ jobs:
         run: shellcheck db/stand/stand.sh db/migration/reconcile/test/run-tests.sh deploy/xrdp/install.sh deploy/xrdp/startwm.sh deploy/server/install.sh deploy/server/avers-password deploy/server/avers-backup deploy/server/avers-internet deploy/server/avers-demo-check deploy/server/avers-restore-check
       - name: Docker Compose config
         run: docker compose -f db/docker-compose.yml --profile legacy config -q
+      - name: JACK import failure handling
+        run: bash db/stand/test-import.sh
       - name: Reconcile tests
         run: bash db/migration/reconcile/test/run-tests.sh
 
