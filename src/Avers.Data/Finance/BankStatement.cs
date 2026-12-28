@@ -5,7 +5,7 @@ using System.Text.RegularExpressions;
 namespace Avers.Data.Finance;
 
 // Предварительная сверка одного поручения. Содержимое выписки не сохраняется.
-public sealed record BankCredit(DateOnly Posted, decimal Amount);
+public sealed record BankCredit(DateOnly Posted, decimal Amount, string? Payer = null, string? Purpose = null);
 
 public static class BankStatement
 {
@@ -33,7 +33,8 @@ public static class BankStatement
 
         var header = new Dictionary<string, string>();
         var section = new Dictionary<string, string>();
-        var accounts = new HashSet<string>();
+        var headerAccounts = new HashSet<string>();
+        var sectionAccounts = new HashSet<string>();
         string? kind = null;
         BankCredit? match = null;
         var end = false;
@@ -50,7 +51,7 @@ public static class BankStatement
             if (text == "КонецФайла" && kind == null) { end = true; continue; }
             if (text == "КонецРасчСчет" && kind == "СекцияРасчСчет")
             {
-                if (section.TryGetValue("РасчСчет", out var number)) accounts.Add(number);
+                if (section.TryGetValue("РасчСчет", out var number)) sectionAccounts.Add(number);
                 kind = null;
                 continue;
             }
@@ -71,7 +72,13 @@ public static class BankStatement
                 if (amount == null || !Regex.IsMatch(amount, @"^[0-9]{1,15}([.,][0-9]{1,2})?$") ||
                     !decimal.TryParse(amount.Replace(',', '.'), NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var sum) || sum <= 0)
                     throw Error("Проверьте сумму зачисления.");
-                match = new BankCredit(posted, sum);
+                var payer = section.GetValueOrDefault("Плательщик");
+                if (string.IsNullOrEmpty(payer)) payer = section.GetValueOrDefault("Плательщик1");
+                var purpose = section.GetValueOrDefault("НазначениеПлатежа");
+                if (string.IsNullOrEmpty(purpose))
+                    purpose = string.Join(" ", Enumerable.Range(1, 6)
+                        .Select(i => section.GetValueOrDefault($"НазначениеПлатежа{i}")).Where(s => !string.IsNullOrEmpty(s)));
+                match = new BankCredit(posted, sum, payer, purpose);
                 continue;
             }
             if (text == "СекцияРасчСчет" || text.StartsWith("СекцияДокумент=", StringComparison.Ordinal))
@@ -85,15 +92,21 @@ public static class BankStatement
             if (split <= 0) throw Error("Неизвестная строка или неверная граница секции.");
             var key = text[..split];
             var field = text[(split + 1)..].Trim();
-            if (kind == null && key == "РасчСчет") { accounts.Add(field); continue; }
+            if (kind == null && key == "РасчСчет") { headerAccounts.Add(field); continue; }
             if (key is "ВерсияФормата" or "ДатаНачала" or "ДатаКонца" or "СекцияДокумент" or "РасчСчет" or
-                "Номер" or "Дата" or "ПолучательСчет" or "ДатаПоступило" or "Сумма")
+                "Номер" or "Дата" or "ПолучательСчет" or "ДатаПоступило" or "Сумма" or "Плательщик" or "Плательщик1" or
+                "НазначениеПлатежа" or "НазначениеПлатежа1" or "НазначениеПлатежа2" or "НазначениеПлатежа3" or
+                "НазначениеПлатежа4" or "НазначениеПлатежа5" or "НазначениеПлатежа6")
                 if (!(kind == null ? header : section).TryAdd(key, field)) throw Error($"Повтор поля «{key}».");
         }
         if (!end || kind != null) throw Error("Файл оборван. Проверьте наличие строки «КонецФайла».");
         if (header.GetValueOrDefault("ВерсияФормата") is not ("1.02" or "1.03"))
             throw new InvalidDataException("Ожидается формат 1CClientBankExchange 1.02 или 1.03.");
-        if (!accounts.Contains(account)) throw new InvalidDataException("Указанного счёта нет в выписке.");
+        if (!headerAccounts.Contains(account) && !sectionAccounts.Contains(account))
+            throw new InvalidDataException("Указанного счёта нет в выписке.");
+        if (headerAccounts.Count > 0 && sectionAccounts.Count > 0 &&
+            (!headerAccounts.Contains(account) || !sectionAccounts.Contains(account)))
+            throw new InvalidDataException("Счёт получателя указан только в одной части выписки. Проверьте заголовок и разделы расчётных счетов.");
         return match ?? throw new InvalidDataException("Зачисление с таким счётом, номером и датой поручения не найдено. Проверьте соседние дни.");
     }
 }

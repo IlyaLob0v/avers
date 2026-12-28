@@ -17,7 +17,8 @@ public class BankStatementTests
         НазначениеПлатежа=Перечисление по реестру
         КонецДокумента
         """;
-    private static BankCredit Match(string docs, string end = "КонецФайла", bool dos = false)
+    private static BankCredit Match(string docs, string end = "КонецФайла", bool dos = false,
+        string headerAccount = Account, string sectionAccount = Account)
     {
         var text = $"""
             1CClientBankExchange
@@ -25,9 +26,9 @@ public class BankStatementTests
             Кодировка={(dos ? "DOS" : "Windows")}
             ДатаНачала=01.10.2026
             ДатаКонца=02.10.2026
-            РасчСчет={Account}
+            РасчСчет={headerAccount}
             СекцияРасчСчет
-            РасчСчет={Account}
+            РасчСчет={sectionAccount}
             ВсегоПоступило=1678.03
             КонецРасчСчет
             {docs}
@@ -60,6 +61,34 @@ public class BankStatementTests
     [InlineData("КонецДокумента", "")]
     public void NeverMatchesOnAmountAlone(string from, string to) =>
         Assert.Throws<InvalidDataException>(() => Match(Document.Replace(from, to)));
+
+    [Fact]
+    public void ConflictingAccountsCannotConfirmCredit()
+    {
+        const string other = "40702810000000000002";
+        Assert.Throws<InvalidDataException>(() => Match(Document, headerAccount: other));
+        Assert.Throws<InvalidDataException>(() => Match(Document, sectionAccount: other));
+        var extra = $"СекцияРасчСчет\nРасчСчет={other}\nКонецРасчСчет\n";
+        var credit = Match(extra + Document, headerAccount: $"{other}\nРасчСчет={Account}");
+        Assert.Equal(Register.Net, credit.Amount);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void DetailsComeOnlyFromMatchedOrder(bool dos)
+    {
+        var unrelated = Document.Replace("Номер=19", "Номер=20").Replace("НазначениеПлатежа=", "Плательщик=Другой\nНазначениеПлатежа=");
+        var order = Document.Replace("НазначениеПлатежа=Перечисление по реестру",
+            "Плательщик1=Банк\nНазначениеПлатежа2=№ 19\nНазначениеПлатежа1=По реестру");
+        var credit = Match(unrelated + "\n" + order, dos: dos);
+        Assert.Equal("Банк", credit.Payer);
+        Assert.Equal("По реестру № 19", credit.Purpose);
+        var original = Match(Document.Replace("Номер=19", "Номер=19\nПлательщик=Банк А"), dos: dos);
+        Assert.Equal("Банк А", original.Payer);
+        Assert.Equal("Перечисление по реестру", original.Purpose);
+        Assert.Throws<InvalidDataException>(() => Match(order.Replace("Номер=19", "Номер=19\nПлательщик1=Второй")));
+    }
 
     [Fact]
     public void RejectsDuplicateAndTruncatedStatement()
