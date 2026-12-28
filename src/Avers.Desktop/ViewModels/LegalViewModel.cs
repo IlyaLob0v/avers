@@ -430,12 +430,15 @@ public sealed partial class LegalViewModel(MainViewModel shell) : ObservableObje
         if (await LoadAllDebtorsAsync() is not { } all) return;
         var rows = all.Where(d => !d.IsLegalEntity && d.Unpaid >= Billing.ClaimUnpaidMonths && d.Debt > 0 && d.CourtCase is null && d.ContractTerminated is null).ToList();
         if (rows.Count == 0) { shell.Status = $"Нет должников-физлиц без судебного приказа с долгом от {Billing.ClaimUnpaidMonths} мес."; return; }
-        shell.OpenWord(MainViewModel.PrintPath("уведомления", shell.Today.ToString("yyyy-MM-dd"), ".docx"), $"уведомлений: {rows.Count}",
+        var date = shell.Today.ToString("yyyy-MM-dd");
+        await PrepareReportAsync(".docx",
             path => WordForms.Claims(rows.Select(d =>
             {
                 var address = $"г. Омск, {d.Address}";
                 return (address, ClaimNotice.Text(ClaimKind.Connected, address, d.Debt, null));
-            }), path));
+            }), path),
+            temporary => shell.OpenWord(MainViewModel.PrintPath("уведомления", date, ".docx"), $"уведомлений: {rows.Count}",
+                path => File.Move(temporary, path, overwrite: true)));
     }
 
     /// <summary>Пакет для суда по выбранному должнику: его оплаты грузятся вместе с домом.</summary>
@@ -540,20 +543,27 @@ public sealed partial class LegalViewModel(MainViewModel shell) : ObservableObje
     private async Task ExportDebtors()
     {
         if (await LoadAllDebtorsAsync() is not { } rows) return;
+        var title = $"Должники на {shell.Today:dd.MM.yyyy}, по выбранным условиям: {rows.Count}";
+        await PrepareReportAsync(".xlsx",
+            path => XlsxTable.Write(path, title,
+                ["ФИО", "Адрес", "Лиц. счёт", "Долг, руб.", "Неоплачено мес.", "Последняя оплата", "Судебный приказ"],
+                rows.Select(d => new object?[] { d.FullName, d.Address, d.Account, d.Debt, d.Unpaid, d.OldPayer ? d.LastPay + " (≥ 3 лет)" : d.LastPay, d.Case })),
+            temporary => shell.Export("должники", "отчёт по должникам", path => File.Move(temporary, path, overwrite: true)));
+    }
+
+    private async Task PrepareReportAsync(string extension, Action<string> write, Action<string> publish)
+    {
         var version = _requestVersion;
         var user = shell.User;
-        var title = $"Должники на {shell.Today:dd.MM.yyyy}, по выбранным условиям: {rows.Count}";
         try
         {
             var dir = Directory.CreateDirectory(AversPaths.FilesDirectory);
-            var temporary = Path.Combine(dir.FullName, $"должники-{Guid.NewGuid():N}.xlsx");
+            var temporary = Path.Combine(dir.FullName, $"должники-{Guid.NewGuid():N}{extension}");
             try
             {
-                await Task.Run(() => XlsxTable.Write(temporary, title,
-                    ["ФИО", "Адрес", "Лиц. счёт", "Долг, руб.", "Неоплачено мес.", "Последняя оплата", "Судебный приказ"],
-                    rows.Select(d => new object?[] { d.FullName, d.Address, d.Account, d.Debt, d.Unpaid, d.OldPayer ? d.LastPay + " (≥ 3 лет)" : d.LastPay, d.Case })));
+                await Task.Run(() => write(temporary));
                 if (version != _requestVersion || shell.User != user) return;
-                shell.Export("должники", "отчёт по должникам", path => File.Move(temporary, path, overwrite: true));
+                publish(temporary);
             }
             finally { File.Delete(temporary); }
         }
