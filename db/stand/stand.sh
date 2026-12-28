@@ -84,6 +84,7 @@ SQL
 after_import() {
   say "Перекомпилирую код и считаю объекты схемы $ORA_SCHEMA на стенде"
   ora_sql <<SQL
+whenever sqlerror exit failure
 set pagesize 100 linesize 200 feedback off
 exec dbms_utility.compile_schema('$ORA_SCHEMA', false)
 column object_type format a25
@@ -93,11 +94,19 @@ exit
 SQL
 }
 
+check_dump() {
+  local file=$1
+  [[ -n "$file" && "$file" != */* && "$file" != *\\* && "$file" != *"'"* ]] ||
+    die "укажите имя файла без пути в db/legacy/dumps/"
+  [[ -f "$DUMPS/$file" && ! -L "$DUMPS/$file" && -r "$DUMPS/$file" && -s "$DUMPS/$file" ]] ||
+    die "файл db/legacy/dumps/$file отсутствует, пуст или недоступен для чтения"
+}
+
 # import <файл.dmp> — выгрузка Data Pump (expdp). Файл положить в db/legacy/dumps/.
 cmd_import() {
   local file="${1:-}" dir="${2:-avers_dumps}"
-  [[ -n "$file" ]] || die "укажите файл выгрузки: stand.sh import jack.dmp (файл — в db/legacy/dumps/)"
-  [[ "$dir" != avers_dumps || -f "$DUMPS/$file" ]] || die "нет файла $DUMPS/$file"
+  # Самопроверка создаёт свой дамп внутри контейнера в avers_work.
+  if [[ "$dir" == avers_dumps ]]; then check_dump "$file"; fi
   cmd_up
   say "Импорт $file в Oracle Free (схема $ORA_SCHEMA пересоздаётся)"
   drop_ora_schema
@@ -105,19 +114,14 @@ cmd_import() {
   "${COMPOSE[@]}" exec -T oracle-legacy bash -c \
     "impdp \"system/\${ORACLE_PASSWORD}@localhost/FREEPDB1\" directory=$dir dumpfile='$file' \
        logfile=avers_work:impdp_$ORA_SCHEMA.log schemas=$ORA_SCHEMA transform=segment_attributes:n" || rc=$?
-  # impdp: 5 = завершён с предупреждениями (например, гранты несуществующим на стенде пользователям)
-  if ((rc == 5)); then
-    echo "impdp завершился с предупреждениями — журнал: db/legacy/dumps/oracle/impdp_$ORA_SCHEMA.log"
-  elif ((rc != 0)); then
-    die "impdp завершился с кодом $rc. Если выгрузка сделана старым exp, а не expdp — используйте import-exp"
-  fi
+  ((rc == 0)) || die "impdp завершился с кодом $rc. Перенос остановлен. Журнал: db/legacy/dumps/oracle/impdp_$ORA_SCHEMA.log. Для старого exp используйте import-exp."
   after_import
 }
 
 # import-exp <файл.dmp> — выгрузка старой утилитой exp (не Data Pump)
 cmd_import_exp() {
   local file="${1:-}"
-  [[ -n "$file" && -f "$DUMPS/$file" ]] || die "укажите файл из db/legacy/dumps/: stand.sh import-exp jack.dmp"
+  check_dump "$file"
   cmd_up
   say "Импорт $file (формат exp) в Oracle Free"
   drop_ora_schema
@@ -131,7 +135,7 @@ SQL
   "${COMPOSE[@]}" exec -T -e NLS_LANG=AMERICAN_AMERICA.AL32UTF8 oracle-legacy bash -c \
     "imp \"system/\${ORACLE_PASSWORD}@localhost/FREEPDB1\" file='/dumps/$file' fromuser=$ORA_SCHEMA touser=$ORA_SCHEMA \
        log=/dumps/oracle/imp_$ORA_SCHEMA.log" || rc=$?
-  ((rc == 0)) || echo "imp завершился с кодом $rc (предупреждения?) — журнал: db/legacy/dumps/oracle/imp_$ORA_SCHEMA.log"
+  ((rc == 0)) || die "imp завершился с кодом $rc. Перенос остановлен. Журнал: db/legacy/dumps/oracle/imp_$ORA_SCHEMA.log"
   after_import
 }
 
@@ -307,7 +311,7 @@ main() {
   check_names
   case "$cmd" in
     up) cmd_up ;;
-    import) cmd_import "$@" ;;
+    import) cmd_import "${1:-}" ;;
     import-exp) cmd_import_exp "$@" ;;
     report) cmd_report ;;
     schema) cmd_schema ;;
