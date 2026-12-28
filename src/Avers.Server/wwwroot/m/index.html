@@ -14,9 +14,7 @@
   main { padding: 12px 16px 32px; max-width: 640px; margin: 0 auto; }
   label { display: block; font-size: 14px; margin: 10px 0 4px; }
   input { width: 100%; padding: 10px; font: inherit; border: 1px solid var(--line); border-radius: 3px; background: #fff; }
-  .row { display: flex; gap: 8px; }
-  .row > div:first-child { flex: 3; }
-  .row > div:last-child { flex: 1; }
+  .house-list-title { font-size: 22px; color: var(--navy); margin: 0 0 12px; }
   .primary { width: 100%; margin-top: 14px; padding: 12px; font: inherit; color: #fff; background: var(--blue); border: 0; border-radius: 3px; }
   .error { color: #b00020; margin-top: 10px; }
   .muted { color: #555; font-size: 14px; }
@@ -35,11 +33,33 @@
   #viewer canvas { display: block; width: 100%; }
   #viewer.full canvas { width: auto; }
   #viewer button { position: fixed; top: 8px; right: 8px; padding: 8px 14px; font: inherit; background: #fff; border: 0; border-radius: 3px; }
+  header nav { display: flex; gap: 8px; }
+  #map { position: fixed; left: 0; right: 0; bottom: 0; top: var(--top, 48px); }
+  #map-canvas { position: absolute; inset: 0; }
+  .map-bar { position: absolute; top: 8px; left: 8px; right: 52px; max-width: 420px; z-index: 2; }
+  .map-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 4px; padding: 6px 8px;
+    border: 1px solid var(--line); border-radius: 4px; background: #fff; font-size: 13px; }
+  .map-legend span { display: inline-flex; align-items: center; gap: 5px; }
+  .map-legend i { width: 9px; height: 9px; border-radius: 50%; background: #2b5cb0; }
+  .map-legend .fault { background: #c62828; }
+  .map-search-panel { padding: 10px; background: #fff; border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 1px 4px rgba(0,0,0,.2); }
+  .map-search-panel label { margin: 0 0 6px; font-weight: 600; color: var(--navy); }
+  .map-search-panel p { margin: 6px 0 0; color: #555; font-size: 12px; }
+  #map-save { display: block; padding: 6px 0; color: var(--blue); background: none; border: 0; font: inherit; font-size: 14px; }
+  #map-save:disabled { color: #555; }
+  .map-bar ul { list-style: none; margin: 4px 0 0; padding: 4px; background: #fff; border: 1px solid var(--line); border-radius: 3px; max-height: 40vh; overflow: auto; }
+  .map-bar li button { width: 100%; text-align: left; padding: 8px; font: inherit; font-size: 15px; background: none; border: 0; border-bottom: 1px solid var(--face); }
+  .map-bar li.muted { padding: 6px 8px; }
+  #map-missing { margin-top: 6px; padding: 6px 10px; font: inherit; font-size: 14px; background: #fff; border: 1px solid var(--blue); color: var(--blue); border-radius: 3px; }
+  #map-note:not(:empty) { margin-top: 6px; padding: 8px 10px; font-size: 14px; background: var(--warn); border: 1px solid #e0c96a; border-radius: 3px; }
+  .maplibregl-popup-content { font: 15px/1.35 "Segoe UI", Tahoma, sans-serif; }
+  .maplibregl-popup-content div button { display: block; width: 100%; margin-top: 6px; padding: 6px 8px; font: inherit; font-size: 14px; color: var(--blue); background: #fff; border: 1px solid var(--blue); border-radius: 3px; }
+  .fault-note { color: #b00020; font-size: 14px; margin-top: 4px; }
   [hidden] { display: none !important; }
 </style>
 </head>
 <body>
-<header><b>Аверс · дома</b><button id="logout" hidden>Выйти</button></header>
+<header><b>Аверс</b><nav><button id="map-open" hidden>Карта</button><button id="houses-open" hidden>Дома Аверса</button><button id="logout" hidden>Выйти</button></nav></header>
 <main>
   <form id="login" hidden>
     <label for="user">Логин</label>
@@ -48,34 +68,102 @@
     <input id="pass" type="password" autocomplete="current-password" required>
     <button class="primary">Войти</button>
     <div class="error" id="login-error"></div>
+    <button class="scheme" id="saved-city" type="button" hidden>Открыть карту без входа</button>
   </form>
 
   <div id="search" hidden>
-    <div class="row">
-      <div><label for="street">Улица</label><input id="street" placeholder="Начало названия"></div>
-      <div><label for="number">Дом</label><input id="number" inputmode="numeric"></div>
-    </div>
-    <ul class="houses" id="houses"></ul>
-    <div class="muted" id="search-note"></div>
+    <h1 class="house-list-title">Дома Аверса</h1>
+    <label for="house-filter">Поиск по списку</label>
+    <input id="house-filter" type="search" maxlength="200" placeholder="Улица и номер дома" aria-controls="houses" autocomplete="off">
+    <div class="muted" id="search-note" role="status"></div>
+    <ul class="houses" id="houses" aria-label="Дома Аверса"></ul>
+    <button class="scheme" id="houses-more" hidden>Показать ещё</button>
   </div>
 
   <div id="house" hidden>
-    <button class="back" id="back">← К поиску</button>
+    <button class="back" id="back">← Назад</button>
     <div id="house-body"></div>
   </div>
 </main>
+<div id="map" hidden>
+  <div id="map-canvas"></div>
+  <div class="map-bar">
+    <div class="map-search-panel">
+      <label for="map-search">Найти адрес в Омске</label>
+      <input id="map-search" type="search" aria-label="Поиск адреса на карте" aria-controls="map-results" aria-describedby="map-catalog" aria-expanded="false" placeholder="Улица и дом, например «Ленина 12»" autocomplete="off">
+      <p id="map-catalog" role="status">Поиск по адресам города</p>
+      <button id="map-save" hidden>Скачать карту для работы без сети</button>
+      <p id="map-saved" role="status" hidden></p>
+    </div>
+    <ul id="map-results" aria-label="Найденные адреса" hidden></ul>
+    <button id="map-missing" hidden></button>
+    <details id="map-admin" class="map-search-panel" hidden>
+      <summary>Состояние адресного слоя</summary>
+      <p id="map-admin-layer"></p>
+      <p id="map-admin-update"></p>
+    </details>
+    <div class="map-legend" aria-label="Обозначения на карте">
+      <span><i aria-hidden="true"></i> Дом Аверса</span>
+      <span><i class="fault" aria-hidden="true"></i> Неисправность</span>
+    </div>
+    <div id="map-note" role="status"></div>
+  </div>
+</div>
 <div id="viewer" hidden><canvas id="viewer-canvas"></canvas><button id="viewer-close">Закрыть</button></div>
 <script>
 const $ = id => document.getElementById(id);
 let token = sessionStorage.getItem("avers-token");
+let housesRequest = 0, filterTimer = 0, displayedHouses = 0, totalHouses = 0;
+let listScroll = 0, selectedHouseButton = null;
+let viewRequest = 0, schemeRequest = 0, loginRequest = 0;
 
 function show(id) {
-  for (const s of ["login", "search", "house"]) $(s).hidden = s !== id;
+  viewRequest++;
+  closeScheme();
+  if (id !== "search") { housesRequest++; clearTimeout(filterTimer); }
+  if (id !== "map" && !$("map").hidden) window.closeMap?.();
+  for (const s of ["login", "search", "house", "map"]) $(s).hidden = s !== id;
   $("logout").hidden = id === "login";
+  $("map-open").hidden = id === "login" || id === "map";
+  $("houses-open").hidden = id !== "map";
+  document.documentElement.style.setProperty("--top", document.querySelector("header").offsetHeight + "px");
 }
 
-async function api(path) {
-  const r = await fetch(path, { headers: { Authorization: "Bearer " + token } });
+// Карта загружается при первом открытии. Адрес …/m/#map=12 (так её открывает программа Аверс) — сразу дом 12 на карте.
+let fromMap = false;
+async function showMap(houseId, cityOnly = false) {
+  fromMap = true;
+  if (!window.openMap) await new Promise((resolve, reject) => document.head.append(Object.assign(document.createElement("script"),
+    { src: "map/map.js?v=" + encodeURIComponent(new URLSearchParams(location.search).get("v") || "city-addresses"), onload: resolve, onerror: () => reject(new Error("Не удалось загрузить карту с сервера.")) })));
+  if (token || cityOnly) await openMap(houseId, cityOnly);
+}
+$("saved-city").onclick = () => showMap(null, true).catch(err => alert(err.message));
+// Один объект IndexedDB — прерванное обновление сохраняет предыдущую пару файлов.
+async function cityPackage(value) {
+  const db = await new Promise((resolve, reject) => {
+    const request = indexedDB.open("avers-city", 1);
+    request.onupgradeneeded = () => request.result.createObjectStore("maps");
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+  try {
+    return await new Promise((resolve, reject) => {
+      const tx = db.transaction("maps", value ? "readwrite" : "readonly");
+      const store = tx.objectStore("maps");
+      const request = value ? store.put(value, "city") : store.get("city");
+      tx.oncomplete = () => resolve(request.result);
+      tx.onabort = () => reject(tx.error);
+    });
+  } finally { db.close(); }
+}
+const hashHouse = () => (/^#map=(\d+)/.exec(location.hash) || [])[1];
+
+async function api(path, signal) {
+  const session = token;
+  let r;
+  try { r = await fetch(path, { signal, headers: { Authorization: "Bearer " + token } }); }
+  catch { throw new Error("Нет связи с сервером Аверса. Проверьте подключение и повторите загрузку."); }
+  if (session !== token) throw new Error("Сеанс изменился.");
   if (r.status === 401) { logout(); throw new Error("Нужно войти заново."); }
   if (r.status === 403) throw new Error("Нет доступа к сведениям о домах.");
   if (!r.ok) throw new Error("Ошибка сервера: " + r.status);
@@ -83,52 +171,123 @@ async function api(path) {
 }
 
 function logout() {
+  loginRequest++;
   token = null;
   sessionStorage.removeItem("avers-token");
   $("viewer").hidden = true;
+  $("house-body").replaceChildren();
+  selectedHouseButton = null;
+  $("houses").replaceChildren();
+  $("house-filter").value = "";
   show("login");
 }
 
 $("login").onsubmit = async e => {
   e.preventDefault();
+  const request = ++loginRequest;
   $("login-error").textContent = "";
-  const r = await fetch("/api/auth/login", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ login: $("user").value, password: $("pass").value })
-  });
-  if (!r.ok) { $("login-error").textContent = r.status === 429 ? "Слишком много попыток, подождите минуту." : "Неверный логин или пароль."; return; }
-  token = (await r.json()).accessToken;
-  sessionStorage.setItem("avers-token", token);
-  $("pass").value = "";
-  show("search");
-  $("street").focus();
+  try {
+    const r = await fetch("/api/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ login: $("user").value, password: $("pass").value })
+    });
+    if (request !== loginRequest) return;
+    if (!r.ok) {
+      let message = "Не удалось выполнить вход. Повторите попытку.";
+      if (r.status === 401) message = "Неверный логин или пароль.";
+      else if (r.status === 429) message = "Слишком много попыток, подождите минуту.";
+      else if (r.status >= 500) message = "Сервер временно недоступен. Повторите вход.";
+      $("login-error").textContent = message;
+      return;
+    }
+    const credentials = await r.json();
+    if (request !== loginRequest) return;
+    token = credentials.accessToken;
+    sessionStorage.setItem("avers-token", token);
+    $("pass").value = "";
+    if (location.hash.startsWith("#map")) { showMap(+hashHouse() || null).catch(err => alert(err.message)); return; }
+    showHouses();
+    $("house-filter").focus();
+  } catch {
+    if (request === loginRequest) $("login-error").textContent = "Нет связи с сервером. Проверьте подключение и повторите вход.";
+  }
 };
 
 $("logout").onclick = logout;
-$("back").onclick = () => show("search");
+$("back").onclick = () => {
+  if (fromMap) return showMap();
+  if (!selectedHouseButton) return showHouses();
+  show("search");
+  updateHouseCount();
+  selectedHouseButton.focus({ preventScroll: true });
+  window.scrollTo(0, listScroll);
+};
+$("map-open").onclick = () => showMap(null).catch(err => alert(err.message));
+$("houses-open").onclick = () => { $("house-filter").value = ""; return showHouses(); };
 
-let timer;
-for (const id of ["street", "number"]) $(id).oninput = () => { clearTimeout(timer); timer = setTimeout(search, 300); };
+$("house-filter").oninput = () => {
+  clearTimeout(filterTimer);
+  resetHouseList();
+  filterTimer = setTimeout(() => loadHouses(), 200);
+};
+$("houses-more").onclick = () => loadHouses();
 
-async function search() {
-  const street = $("street").value.trim(), number = $("number").value.trim();
-  const list = $("houses");
-  list.replaceChildren();
-  $("search-note").textContent = "";
-  if (!street) return;
+function showHouses() {
+  fromMap = false;
+  show("search");
+  resetHouseList();
+  return loadHouses();
+}
+
+function resetHouseList() {
+  housesRequest++;
+  displayedHouses = totalHouses = 0;
+  selectedHouseButton = null;
+  $("houses").replaceChildren();
+  $("houses-more").hidden = true;
+  $("search-note").textContent = "Загружаем дома Аверса…";
+}
+
+function updateHouseCount() {
+  const more = $("houses-more");
+  more.hidden = displayedHouses >= totalHouses;
+  more.disabled = false;
+  more.textContent = "Показать ещё";
+  $("search-note").textContent = totalHouses ? `Показано домов: ${displayedHouses} из ${totalHouses}.`
+    : $("house-filter").value.trim() ? "Ничего не найдено." : "В базе Аверса пока нет домов.";
+}
+
+async function loadHouses() {
+  const request = ++housesRequest;
+  const more = $("houses-more");
+  more.disabled = true;
+  $("search-note").textContent = "Загружаем дома Аверса…";
   try {
-    const houses = await api(`/api/mobile/houses?street=${encodeURIComponent(street)}&house=${encodeURIComponent(number)}`);
-    if (houses.length === 0) $("search-note").textContent = "Ничего не найдено.";
-    for (const h of houses) {
+    const data = await api("/api/mobile/house-directory?q=" + encodeURIComponent($("house-filter").value.trim()) + "&offset=" + displayedHouses);
+    if (request !== housesRequest) return;
+    for (const h of data.houses) {
       const b = document.createElement("button");
       b.textContent = h.address;
-      b.onclick = () => openHouse(h.id);
+      b.onclick = () => {
+        selectedHouseButton = b;
+        listScroll = window.scrollY;
+        return openHouse(h.id);
+      };
       const li = document.createElement("li");
       li.append(b);
-      list.append(li);
+      $("houses").append(li);
     }
-  } catch (err) { $("search-note").textContent = err.message; }
+    totalHouses = data.total;
+    displayedHouses += data.houses.length;
+    updateHouseCount();
+  } catch (err) {
+    if (request !== housesRequest) return;
+    $("search-note").textContent = err.message;
+    more.hidden = false;
+    more.disabled = false;
+    more.textContent = "Повторить загрузку";
+  }
 }
 
 function section(title, rows, cls) {
@@ -155,24 +314,35 @@ function section(title, rows, cls) {
   return s;
 }
 
-async function openHouse(id) {
+async function openHouse(id, fromMapView = false) {
+  fromMap = fromMapView;
   const body = $("house-body");
   body.replaceChildren();
   show("house");
+  window.scrollTo(0, 0);
+  const request = viewRequest;
   try {
     const h = await api(`/api/mobile/houses/${id}`);
+    if (request !== viewRequest) return;
     const title = document.createElement("h1");
     title.style.fontSize = "19px";
     title.textContent = h.address;
     const facts = document.createElement("div");
     facts.className = "muted";
     facts.textContent = `Этажей ${h.floors} · подъездов ${h.entrances} · квартир ${h.apartments}`;
-    body.append(title, facts);
+    const onMap = document.createElement("button");
+    onMap.className = "scheme";
+    onMap.textContent = "Показать на карте";
+    onMap.onclick = () => showMap(id).catch(err => alert(err.message));
+    body.append(title, facts, onMap);
     if (h.openFault)
       body.append(section("Неустранённая неисправность", [
         ["Что", h.openFault], ["Почему не устранена", h.openFaultReason],
         ["Плановая дата", h.openFaultPlannedFix && new Date(h.openFaultPlannedFix).toLocaleDateString("ru-RU")]
       ], "fault"));
+    const tickets = section("Открытые заявки дома", [["Состояние", "Загрузка…"]]);
+    body.append(tickets);
+    loadHouseTickets(id, tickets, request);
     body.append(section("Обслуживающая организация", [
       ["Название", h.homeowner], ["Филиал", h.homeownerBranch], ["Адрес", h.homeownerAddress],
       ["Телефоны", h.homeownerPhones, true], ["Руководитель", h.headName], ["Телефон руководителя", h.headPhone, true],
@@ -194,34 +364,74 @@ async function openHouse(id) {
     if (h.schemes.some(s => s.hasImage)) schemes.querySelector(".muted")?.remove();
     body.append(schemes);
   } catch (err) {
+    if (request !== viewRequest) return;
     body.append(Object.assign(document.createElement("div"), { className: "error", textContent: err.message }));
+  }
+}
+
+async function loadHouseTickets(id, target, request) {
+  try {
+    const result = await api(`/api/mobile/houses/${id}/tickets`);
+    if (request !== viewRequest) return;
+    target.replaceChildren(Object.assign(document.createElement("h2"), { textContent: "Открытые заявки дома" }));
+    const summary = document.createElement("div");
+    summary.className = "muted";
+    summary.textContent = result.total === 0 ? "Открытых заявок нет."
+      : result.total > result.items.length ? `Показаны последние ${result.items.length} из ${result.total} открытых заявок.`
+      : `Открытых заявок: ${result.total}.`;
+    target.append(summary);
+    for (const t of result.items) {
+      target.append(section(`${t.reference} · ${new Date(t.date).toLocaleDateString("ru-RU")}`, [
+        ["Подъезд", t.section || "Не указан"], ["Квартира", t.apartment || "Не указана / общедомовая"],
+        ["Вид", t.kindTitle], ["Неисправность", t.fault], ["Ответственный", t.responsible],
+        ["Состояние", t.statusTitle], ["Срок", t.dueText]
+      ]));
+    }
+  } catch (err) {
+    if (request !== viewRequest) return;
+    target.replaceChildren(Object.assign(document.createElement("div"), { className: "error", textContent: err.message }));
   }
 }
 
 // REQ-MECH-02: схему не скачать — сервер отдаёт картинку с водяным знаком, она рисуется на холсте, прямой ссылки нет.
 // Нажатие переключает «по ширине экрана» и «в натуральную величину».
 async function openScheme(id, button) {
+  const request = ++schemeRequest, view = viewRequest, session = token;
   const text = button.textContent;
   button.textContent = "Загрузка…";
   try {
     const r = await fetch(`/api/mobile/schemes/${id}`, { headers: { Authorization: "Bearer " + token } });
+    if (request !== schemeRequest || view !== viewRequest || session !== token) return;
     if (r.status === 401) { logout(); return; }
     if (!r.ok) throw new Error();
     const image = await createImageBitmap(await r.blob());
+    if (request !== schemeRequest || view !== viewRequest || session !== token) { image.close(); return; }
     const canvas = $("viewer-canvas"), g = canvas.getContext("2d");
     canvas.width = image.width;
     canvas.height = image.height;
     g.drawImage(image, 0, 0);
+    image.close();
     $("viewer").className = "";
     $("viewer").hidden = false;
-  } catch { alert("Не удалось открыть схему."); }
-  button.textContent = text;
+  } catch { if (request === schemeRequest && view === viewRequest && session === token) alert("Не удалось открыть схему."); }
+  finally { button.textContent = text; }
+}
+
+function closeScheme() {
+  schemeRequest++;
+  $("viewer").hidden = true;
+  const canvas = $("viewer-canvas");
+  canvas.width = canvas.height = 0;
 }
 
 $("viewer-canvas").onclick = () => $("viewer").classList.toggle("full");
-$("viewer-close").onclick = () => $("viewer").hidden = true;
+$("viewer-close").onclick = closeScheme;
 
-show(token ? "search" : "login");
+if (typeof indexedDB !== "undefined")
+  cityPackage().then(city => { $("saved-city").hidden = !city; }).catch(() => {});
+if (!token) show("login");
+else if (location.hash.startsWith("#map")) showMap(+hashHouse() || null).catch(err => alert(err.message));
+else showHouses();
 </script>
 </body>
 </html>

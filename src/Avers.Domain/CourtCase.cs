@@ -5,6 +5,7 @@ namespace Avers.Domain;
 public sealed class CourtCase
 {
     public int Id { get; set; }
+    public long Revision { get; set; }
     public int SubscriberId { get; set; }
     /// <summary>Только для базы: по сети дело идёт без абонента, иначе описание API уходит в бесконечную вложенность.</summary>
     [JsonIgnore]
@@ -23,4 +24,6 @@ public sealed class CourtCase
     /// <summary>Поступления по делу, как в таблице юристов: «901,58-28.11.24 + 214,93-24.12.24».</summary>
     public string Receipts { get; set; } = "";
     public string Notes { get; set; } = "";
+    [JsonIgnore]
+    public string Title => $"{OrderNumber} от {OrderDate:dd.MM.yyyy} — {Status}";
 }

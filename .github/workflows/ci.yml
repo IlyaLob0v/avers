@@ -16,6 +16,14 @@ jobs:
       - uses: actions/setup-dotnet@v6
         with:
           global-json-file: global.json
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Map search tests
+        run: node --test tests/map-search.test.cjs
+      - name: Map address import tests
+        run: python -B -m unittest discover -s tests -p test_map_building_addresses.py
       - name: Restore
         if: hashFiles('Avers.sln') != ''
         run: dotnet restore Avers.sln
@@ -24,7 +32,8 @@ jobs:
         run: dotnet build Avers.sln -c Release --no-restore
       - name: Test
         if: hashFiles('Avers.sln') != ''
-        run: dotnet test Avers.sln -c Release --no-build
+        # Ограничиваем одновременную нагрузку тестовых процессов; проверяются все проекты.
+        run: dotnet test Avers.sln -c Release --no-build -m:1 --logger "console;verbosity=normal"
       - name: Format check
         if: hashFiles('Avers.sln') != ''
         run: dotnet format Avers.sln --verify-no-changes
@@ -103,6 +112,14 @@ jobs:
           global-json-file: global.json
       - name: Server tests on PostgreSQL
         run: dotnet test tests/Avers.Server.Tests -c Release
+      - name: JACK ledger cutover on PostgreSQL
+        run: dotnet test tests/Avers.Data.Tests -c Release --filter FullyQualifiedName~LedgerTransferTests
+      - name: Restore a valid dump and reject corrupted totals and workbook
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          docker cp deploy/server/avers-restore-check "$PG_CONTAINER:/tmp/avers-restore-check"
+          docker exec -i -u root -e PGUSER=avers "$PG_CONTAINER" bash -s < tests/restore-check.sh
 
   migration:
     runs-on: ubuntu-latest

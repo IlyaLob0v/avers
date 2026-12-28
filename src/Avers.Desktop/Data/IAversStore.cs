@@ -12,6 +12,7 @@ public interface IAversStore
 {
     /// <summary>Общая база на сервере: логин вводят руками, списка пользователей нет.</summary>
     bool IsShared { get; }
+    PaymentJournal? PaymentJournal => null;
 
     /// <summary>Подпись на экране входа: где лежат данные.</summary>
     string Title { get; }
@@ -20,31 +21,55 @@ public interface IAversStore
 
     IReadOnlyList<AppUser> LoginUsers();
 
+    /// <summary>Офлайн-карта на сервере Аверса (страница <c>/m/</c>), открытая на доме; null — карты нет (учебная база).</summary>
+    Uri? MapAddress(int? houseId);
+
     Task<AppUser> SignInAsync(string login, string password);
 
     void SignOut();
 
     Task<AversSnapshot> LoadAsync(AppUser user);
 
-    /// <summary>Абоненты дома с оплатами, делами и квитанциями, связанные с этим домом.</summary>
-    Task<List<Subscriber>> LoadHouseAsync(House house);
+    /// <summary>Список квартир, оплаты и квитанции выбранного абонента.</summary>
+    Task<HouseSubscribers> LoadHouseDataAsync(int houseId, int? subscriberId, bool afterPayment);
 
-    /// <summary>Первый найденный абонент; null — не найден. Неверный запрос — <see cref="StoreException"/>.</summary>
-    Task<(int Id, int HouseId)?> FindSubscriberAsync(SearchMode mode, string query, string street, string house, string apartment);
+    async Task<List<Subscriber>> LoadHouseAsync(House house, int? subscriberId = null) =>
+        (await LoadHouseDataAsync(house.Id, subscriberId, false)).Link(house);
 
-    Task<Debts> LoadDebtsAsync();
+    Task<List<SubscriberMatch>> FindSubscribersAsync(SearchMode mode, string query, string street, string house, string apartment, string section);
+
+    /// <summary>Единственный найденный абонент или точное совпадение лицевого счёта.</summary>
+    async Task<(int Id, int HouseId)?> FindSubscriberAsync(SearchMode mode, string query, string street, string house, string apartment)
+    {
+        var matches = await FindSubscribersAsync(mode, query, street, house, apartment, "");
+        var exactAccount = mode == SearchMode.Account
+            ? matches.FirstOrDefault(s => s.Account.Equals(query.Trim(), StringComparison.OrdinalIgnoreCase)) : null;
+        if (exactAccount is { } exact)
+            return (exact.Id, exact.HouseId);
+        return matches.Count switch
+        {
+            0 => null,
+            1 => (matches[0].Id, matches[0].HouseId),
+            _ => throw new StoreException("Найдено несколько абонентов. Уточните поиск или введите полный лицевой счёт.")
+        };
+    }
+
+    Task<Debts> LoadDebtsAsync(DebtorFilter? filter = null, int offset = 0, bool all = false, CancellationToken cancellationToken = default);
+    Task<Dictionary<int, decimal>> LoadDebtTotalsAsync();
+    Task<SubscriberArchive> LoadArchiveAsync(int subscriberId, int? year = null, int offset = 0);
 
     Task<AccountingReport> LoadAccountingAsync(int year, int month);
 
     /// <summary>Оплата первого неоплаченного месяца года; сумма null — по тарифу месяца.</summary>
-    Task<PaymentDto> RecordPaymentAsync(int subscriberId, int year, decimal? amount, AppUser user);
+    Task<PaymentDto> RecordPaymentAsync(int subscriberId, RecordPaymentRequest request, AppUser user);
 
     Task SaveContractAsync(int subscriberId, UpdateContractRequest request);
 
     /// <summary>Судебное дело должника; Id = 0 — новое.</summary>
     Task SaveCourtCaseAsync(int subscriberId, CourtCase draft);
+    Task<List<CourtCase>> LoadCourtCasesAsync(int subscriberId);
 
-    Task CancelPaymentAsync(int subscriberId, int paymentId);
+    Task CancelPaymentAsync(int subscriberId, int paymentId, long revision);
 
     Task<OekImportResult> ImportOekAsync(OekImportRequest request);
 
@@ -83,10 +108,16 @@ public interface IAversStore
 
     Task DeleteDocumentAsync(int documentId);
 
+    Task<List<DocumentInfo>> LoadContractDocumentsAsync(int subscriberId);
+    Task<byte[]?> LoadContractDocumentFileAsync(int documentId);
+    Task AddContractDocumentAsync(int subscriberId, AddDocumentRequest request);
+    Task DeleteContractDocumentAsync(int documentId);
+
     /// <summary>Панель подъезда; Id = 0 — новая.</summary>
     Task SaveIntercomPanelAsync(int houseId, IntercomPanel draft);
 
     Task AddIntercomTicketAsync(int houseId, IntercomTicket draft);
+    Task<List<IntercomTicket>> LoadIntercomTicketsAsync(int houseId);
 
     Task CloseIntercomTicketAsync(int ticketId);
 
@@ -97,11 +128,11 @@ public interface IAversStore
 
     Task SaveHouseAsync(House draft);
 
-    Task DeleteHouseAsync(int id);
+    Task DeleteHouseAsync(int id, long revision);
 
     Task SaveOrganizationAsync(Organization draft);
 
-    Task DeleteOrganizationAsync(int id);
+    Task DeleteOrganizationAsync(int id, long revision);
 
     Task SaveMaterialAsync(Material draft);
 
@@ -136,7 +167,8 @@ public interface IAversStore
     Task<int> AcceptTicketAsync(CreateTicketRequest request, AppUser user);
 
     /// <summary>Записывает заявку и возвращает её такой, как сохранила база.</summary>
-    Task<WorkTicket> SaveTicketAsync(int ticketId, string fault, string mechanic, string workDone, TicketStatus status, DateOnly? doneDate);
+    Task<WorkTicket> LoadTicketAsync(int ticketId);
+    Task<WorkTicket> SaveTicketAsync(int ticketId, long revision, string fault, string mechanic, string workDone, TicketStatus status, DateOnly? doneDate, TicketContactRequest? contact = null);
 
     Task MarkPprAsync(int houseId, int year, int month, PprStatus status);
 
@@ -154,6 +186,18 @@ public interface IAversStore
 
     /// <summary>Последние записи журнала просмотров персональных данных, новые сверху. Только для администратора.</summary>
     Task<IReadOnlyList<AccessLogEntry>> LoadAccessLogAsync();
+
+    /// <summary>Открытые заявки дома для механика; без персональных и расчётных данных абонента.</summary>
+    Task<MobileTicketListDto> LoadMobileTicketsAsync(int houseId);
 }
 
-public sealed class StoreException(string message) : Exception(message);
+public sealed class StoreException(string message, bool outcomeUnknown = false, bool concurrentEdit = false) : Exception(message)
+{
+    public bool ConcurrentEdit { get; } = concurrentEdit;
+    public bool OutcomeUnknown { get; } = outcomeUnknown;
+}
+
+public sealed record SubscriberMatch(int Id, int HouseId, string Account, string FullName, string Address, string Apartment, string Section)
+{
+    public string Label => $"{FullName} · {Address}{(Section.Length == 0 ? "" : $", секц. {Section}")}, кв. {Apartment} · л/с {Account}";
+}

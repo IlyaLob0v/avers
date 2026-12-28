@@ -26,22 +26,38 @@ public class SharedOperationsTests
     }
 
     [Fact]
-    public void RecordPayment_PaysFirstUnpaidMonthByTariff_ThenReportsYearPaid()
+    public async Task RecordPayment_ReceiptFailureRollsBackDateAndMonth()
+    {
+        using var database = new SqliteDatabase();
+        using var db = database.CreateContext();
+        var s = AddSubscriber(db);
+        var original = s.LastPaymentDate;
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Payments.RecordAsync(db, s, 2026, 2, 95,
+            new DateOnly(2026, 2, 1), null, null, "Кассир", "Кассир", At, _ => throw new InvalidOperationException()));
+
+        using var check = database.CreateContext();
+        Assert.Equal(original, check.Subscribers.Single().LastPaymentDate);
+        Assert.Null(check.Payments.Single(p => p.Month == 2).Amount);
+        Assert.Empty(check.ChangeLog);
+    }
+
+    [Fact]
+    public async Task RecordPayment_PaysFirstUnpaidMonthByTariff_ThenReportsYearPaid()
     {
         using var database = new SqliteDatabase();
         using var db = database.CreateContext();
         var s = AddSubscriber(db);
         var today = new DateOnly(2026, 10, 22);
 
-        var (paid, error) = Payments.Record(db, s, 2026, null, null, today, " ", null, "Орлова", "Орлова", At);
-        var (again, yearPaid) = Payments.Record(db, s, 2026, null, null, today, null, null, "Орлова", "Орлова", At);
+        var (paid, error) = await Payments.RecordAsync(db, s, 2026, null, null, today, " ", null, "Орлова", "Орлова", At);
+        var (again, yearPaid) = await Payments.RecordAsync(db, s, 2026, null, null, today, null, null, "Орлова", "Орлова", At);
 
         Assert.Null(error);
         Assert.Equal((2, 95m, "Касса"), (paid!.Month, paid.Amount!.Value, paid.Source!));
         Assert.Equal(today, s.LastPaymentDate);
         Assert.Null(again);
         Assert.Equal("Все месяцы 2026 уже оплачены.", yearPaid);
-        Assert.Equal("Месяц 01.2026 уже оплачен.", Payments.Record(db, s, 2026, 1, 10, today, null, null, "Орлова", "Орлова", At).Error);
+        Assert.Equal("Месяц 01.2026 уже оплачен.", (await Payments.RecordAsync(db, s, 2026, 1, 10, today, null, null, "Орлова", "Орлова", At)).Error);
     }
 
     [Fact]

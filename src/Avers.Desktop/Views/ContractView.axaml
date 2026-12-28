@@ -3,12 +3,15 @@
              xmlns:vm="using:Avers.Desktop.ViewModels"
              xmlns:ctl="using:Avers.Desktop.Controls"
              xmlns:d="using:Avers.Domain"
+             xmlns:data="using:Avers.Data"
+             xmlns:conv="using:Avalonia.Data.Converters"
              x:Class="Avers.Desktop.Views.ContractView"
              x:DataType="vm:ContractsViewModel">
-  <DockPanel Margin="16,0,16,12">
+  <ScrollViewer>
+  <DockPanel Margin="16,0,16,12" MinHeight="740">
     <Border DockPanel.Dock="Top" Classes="card" Padding="12,6">
       <StackPanel>
-        <StackPanel Orientation="Horizontal">
+        <WrapPanel Orientation="Horizontal">
           <TextBlock Classes="label" Text="Улица" />
           <ComboBox Classes="cell" Width="190" Margin="0,0,12,0" ItemsSource="{Binding Shell.Streets}" SelectedItem="{Binding Shell.SelectedStreet}">
             <ComboBox.ItemTemplate>
@@ -30,19 +33,38 @@
           <CheckBox Margin="0,0,16,0" Content="Только действующие" IsChecked="{Binding OnlyActiveContracts}" />
           <TextBlock Classes="label" Text="Дата" />
           <TextBox Width="100" Text="{Binding Shell.WorkDateText, Mode=OneWay}" IsReadOnly="True" />
-        </StackPanel>
-        <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+        </WrapPanel>
+        <WrapPanel Orientation="Horizontal" Margin="0,6,0,0">
           <TextBlock Classes="label" Text="Поиск" />
-          <TextBox Classes="cell" Width="260" PlaceholderText="№ договора или фамилия" Text="{Binding ContractQuery}">
+          <TextBox Classes="cell" Width="260" PlaceholderText="№ договора, лицевой счёт или фамилия" Text="{Binding ContractQuery}">
             <TextBox.KeyBindings>
               <KeyBinding Gesture="Enter" Command="{Binding FindContractCommand}" />
             </TextBox.KeyBindings>
           </TextBox>
           <Button Classes="primary" Margin="8,0,16,0" Content="Найти" Command="{Binding FindContractCommand}" />
-          <Button Content="Реестр в Excel" Command="{Binding ExportContractsCommand}" />
-          <Button Margin="8,0,0,0" Content="Новая квартира" IsVisible="{Binding Shell.CanEditCard}" Command="{Binding StartNewApartmentCommand}" />
+          <Button Content="Реестр в Excel" Command="{Binding ExportContractsCommand}" IsEnabled="{Binding Shell.SelectedHouse, Converter={x:Static conv:ObjectConverters.IsNotNull}}" />
+          <Button Margin="8,0,0,0" Content="Новая квартира" IsVisible="{Binding Shell.CanEditCard}" Command="{Binding StartNewApartmentCommand}" IsEnabled="{Binding Shell.SelectedHouse, Converter={x:Static conv:ObjectConverters.IsNotNull}}" />
+        </WrapPanel>
+        <TextBlock Classes="hint" Margin="0,6,0,0" TextWrapping="Wrap" IsVisible="{Binding Shell.SelectedHouse, Converter={x:Static conv:ObjectConverters.IsNull}}"
+                   Text="Выберите улицу и дом для реестра и новой квартиры. Поиск договора работает по всей базе." />
+        <StackPanel IsVisible="{Binding HasContractSearchResults}" Spacing="6" Margin="0,8,0,0">
+          <TextBlock Classes="hint" Text="Выберите найденного абонента и нажмите «Открыть договор». Показано до 50 совпадений." TextWrapping="Wrap" />
+          <DataGrid x:Name="ContractSearchResults" ItemsSource="{Binding ContractSearchResults}" SelectedItem="{Binding SelectedContractSearchResult}"
+                    Height="200" IsReadOnly="True" AutoGenerateColumns="False">
+            <DataGrid.KeyBindings><KeyBinding Gesture="Enter" Command="{Binding OpenContractSearchResultCommand}" /></DataGrid.KeyBindings>
+            <DataGrid.Columns>
+              <DataGridTextColumn Header="Абонент" Binding="{Binding FullName}" Width="2*" />
+              <DataGridTextColumn Header="Адрес" Binding="{Binding Address}" Width="2*" />
+              <DataGridTextColumn Header="Секция" Binding="{Binding Section}" Width="75" />
+              <DataGridTextColumn Header="Квартира" Binding="{Binding Apartment}" Width="85" />
+              <DataGridTextColumn Header="Лицевой счёт" Binding="{Binding Account}" Width="130" />
+            </DataGrid.Columns>
+          </DataGrid>
+          <Button Content="Открыть договор" Command="{Binding OpenContractSearchResultCommand}" HorizontalAlignment="Left" />
         </StackPanel>
-        <StackPanel Orientation="Horizontal" Margin="0,6,0,0" Spacing="6" IsVisible="{Binding IsNewApartmentOpen}">
+        <StackPanel Margin="0,6,0,0" IsVisible="{Binding IsNewApartmentOpen}">
+        <TextBlock FontWeight="SemiBold" Text="{Binding NewApartmentAddress, StringFormat='Новая квартира: {0}'}" />
+        <WrapPanel Orientation="Horizontal" Margin="0,6,0,0">
           <TextBox Classes="cell" Width="56" PlaceholderText="Секц" Text="{Binding NewSection}" />
           <TextBox Classes="cell" Width="56" PlaceholderText="Кв" Text="{Binding NewApartment}" />
           <TextBox Classes="cell" Width="96" PlaceholderText="Лиц. счёт" Text="{Binding NewAccount}" />
@@ -55,12 +77,13 @@
           <TextBox Classes="cell" Width="80" PlaceholderText="₽ в мес." Text="{Binding NewTariff}" />
           <Button Classes="primary" Content="Добавить" Command="{Binding AddApartmentCommand}" />
           <Button Content="Отмена" Command="{Binding CancelNewApartmentCommand}" />
+        </WrapPanel>
         </StackPanel>
       </StackPanel>
     </Border>
 
     <!-- Выбранный договор: всё, что нужно, чтобы «провалиться» в него -->
-    <Border DockPanel.Dock="Bottom" Margin="0" Classes.card="{Binding !Shell.IsPaymentLate}" Classes.warn="{Binding Shell.IsPaymentLate}">
+    <Border DockPanel.Dock="Bottom" Margin="0" IsVisible="{Binding Shell.HasSelectedSubscriber}" Classes.card="{Binding !Shell.IsPaymentLate}" Classes.warn="{Binding Shell.IsPaymentLate}">
       <Grid ColumnDefinitions="*,Auto">
         <StackPanel>
           <TextBlock FontSize="15" FontWeight="SemiBold" Text="{Binding Shell.CardContractLine}" TextWrapping="Wrap" />
@@ -72,6 +95,7 @@
           <TextBlock Classes="hint" Text="{Binding Shell.SelectedSubscriber.Notes, StringFormat='Примечание: {0}'}" TextWrapping="Wrap" />
         </StackPanel>
         <StackPanel Grid.Column="1" Width="640">
+          <TextBlock Classes="warn" TextWrapping="Wrap" IsVisible="{Binding Shell.HasCardConflictNotice}" Text="{Binding Shell.CardConflictNotice}" />
           <Grid ColumnDefinitions="Auto,*,Auto,96,Auto,96" RowDefinitions="Auto,Auto,Auto" IsVisible="{Binding Shell.CanEditCard}">
             <TextBlock Classes="label" Text="№ договора" VerticalAlignment="Center" />
             <TextBox Grid.Column="1" Classes="cell" Text="{Binding Shell.EditContractNumber}" />
@@ -84,13 +108,32 @@
             <TextBlock Grid.Row="2" Classes="label" Text="Примечание" VerticalAlignment="Center" />
             <TextBox Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="5" Classes="cell" Text="{Binding Shell.EditNotes}" />
           </Grid>
-          <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,6,0,0">
+          <WrapPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,6,0,0">
             <Button Content="Новый договор" IsVisible="{Binding Shell.CanEditCard}" Command="{Binding Shell.NewContractCommand}" />
             <Button Content="Расторгнуть" IsVisible="{Binding Shell.CanEditCard}" Command="{Binding Shell.TerminateContractCommand}" />
             <Button Content="Бланк договора (Word)" Command="{Binding Shell.PrintContractCommand}" />
             <Button Classes="primary" Content="Сохранить" IsVisible="{Binding Shell.CanEditCard}" Command="{Binding Shell.SaveCardCommand}" />
             <Button Classes="link" Margin="0" Content="Карточка квартиры" Command="{Binding OpenCardCommand}" />
-          </StackPanel>
+          </WrapPanel>
+          <Expander Header="Сканы бумажного договора" IsExpanded="True" Margin="0,8,0,0">
+            <StackPanel>
+              <TextBlock Classes="hint" TextWrapping="Wrap" Text="{Binding ContractDocumentsNotice}" />
+              <ListBox Height="90" Margin="0,6,0,0" ItemsSource="{Binding ContractDocuments}" SelectedItem="{Binding SelectedContractDocument}">
+                <ListBox.ItemTemplate>
+                  <DataTemplate x:DataType="data:DocumentInfo">
+                    <TextBlock TextWrapping="Wrap"><Run Text="{Binding Name, Mode=OneWay}" /><Run Classes="hint" Text="{Binding AddedAt, StringFormat=' · {0:dd.MM.yyyy}', Mode=OneWay}" /></TextBlock>
+                  </DataTemplate>
+                </ListBox.ItemTemplate>
+              </ListBox>
+              <WrapPanel Margin="0,6,0,0">
+                <Button Content="Обновить сканы" Command="{Binding RefreshContractDocumentsCommand}" />
+                <Button Content="Открыть скан" Command="{Binding OpenContractDocumentCommand}" />
+                <Button Content="Добавить скан" IsVisible="{Binding CanAddContractDocument}" Command="{Binding AddContractDocumentCommand}" />
+                <Button Content="Удалить скан" IsVisible="{Binding CanAddContractDocument}" Command="{Binding DeleteContractDocumentCommand}" />
+              </WrapPanel>
+              <TextBlock Classes="hint" Text="PDF, JPG или PNG до 20 МБ. Номер и дата договора добавляются в название скана." TextWrapping="Wrap" />
+            </StackPanel>
+          </Expander>
         </StackPanel>
       </Grid>
     </Border>
@@ -98,7 +141,7 @@
     <TextBlock DockPanel.Dock="Bottom" Classes="hint" Margin="0,6,0,8"
                Text="Двойной щелчок по строке — карточка квартиры. Жёлтым — давно не было оплаты." />
 
-    <DataGrid x:Name="Registry" ctl:GridTone.Enabled="True" MinHeight="200" ItemsSource="{Binding ContractRows}" SelectedItem="{Binding SelectedContractRow}"
+    <DataGrid MaxHeight="360" x:Name="Registry" ctl:GridTone.Enabled="True" MinHeight="200" ItemsSource="{Binding ContractRows}" SelectedItem="{Binding SelectedContractRow}"
               AutoGenerateColumns="False" IsReadOnly="True">
       <DataGrid.Columns>
         <DataGridTextColumn Header="Секц" Binding="{Binding Section}" Width="66" />
@@ -115,4 +158,5 @@
       </DataGrid.Columns>
     </DataGrid>
   </DockPanel>
+  </ScrollViewer>
 </UserControl>

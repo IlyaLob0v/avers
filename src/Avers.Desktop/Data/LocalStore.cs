@@ -12,6 +12,8 @@ public sealed class LocalStore(IDbContextFactory<AversDbContext> db, DateOnly to
 
     public string Title => "учебная база на этом компьютере";
 
+    public Uri? MapAddress(int? houseId) => null;
+
     public DateOnly Today => today;
 
     /// <summary>Кто вошёл — для журнала изменений.</summary>
@@ -36,32 +38,53 @@ public sealed class LocalStore(IDbContextFactory<AversDbContext> db, DateOnly to
 
     public void SignOut() { }
 
-    public Task<AversSnapshot> LoadAsync(AppUser user)
+    public async Task<AversSnapshot> LoadAsync(AppUser user)
     {
         using var ctx = db.CreateDbContext();
-        return Task.FromResult(AversSnapshot.Load(ctx, user.Role).Link());
+        return (await AversSnapshot.LoadAsync(ctx, user.Role)).Link();
     }
 
-    public Task<List<Subscriber>> LoadHouseAsync(House house)
+    public async Task<HouseSubscribers> LoadHouseDataAsync(int houseId, int? subscriberId, bool afterPayment)
     {
         using var ctx = db.CreateDbContext();
-        return Task.FromResult(HouseSubscribers.Load(ctx, house.Id).Link(house));
+        return await HouseSubscribers.LoadAsync(ctx, houseId, subscriberId,
+            includeSettings: afterPayment, selectedOnly: afterPayment && subscriberId != null);
     }
 
-    public Task<(int Id, int HouseId)?> FindSubscriberAsync(SearchMode mode, string query, string street, string house, string apartment)
+    public Task<List<SubscriberMatch>> FindSubscribersAsync(SearchMode mode, string query, string street, string house, string apartment, string section)
     {
         using var ctx = db.CreateDbContext();
-        var (found, _, error) = SubscriberSearch.Where(ctx.Subscribers.AsNoTracking(), mode, query, street, house, apartment);
+        var (found, _, error) = SubscriberSearch.Where(ctx.Subscribers.AsNoTracking(), mode, query, street, house, apartment, section);
         if (found is null)
             throw new StoreException(error);
-        var hit = found.OrderBy(s => s.LastName).ThenBy(s => s.Id).Select(s => new { s.Id, s.HouseId }).FirstOrDefault();
-        return Task.FromResult(hit is null ? ((int, int)?)null : (hit.Id, hit.HouseId));
+        if (mode == SearchMode.Account)
+        {
+            var exact = ctx.Subscribers.AsNoTracking().Where(s => s.Account == query.Trim());
+            if (exact.Any()) found = exact;
+        }
+        var account = mode == SearchMode.Account ? query.Trim().ToLowerInvariant() : "";
+        var matches = SubscriberSearch.Results(found, account).AsEnumerable().Select(x => x.Subscriber)
+            .Select(s => new SubscriberMatch(s.Id, s.HouseId, s.Account, s.FullName, s.House.AddressLine, s.Apartment, s.Section)).ToList();
+        return Task.FromResult(matches);
     }
 
-    public Task<Debts> LoadDebtsAsync()
+    public Task<Debts> LoadDebtsAsync(DebtorFilter? filter = null, int offset = 0, bool all = false, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        using var ctx = db.CreateDbContext();
+        return Task.FromResult(Debts.Load(ctx, Today, filter, offset, all));
+    }
+
+    public Task<Dictionary<int, decimal>> LoadDebtTotalsAsync()
     {
         using var ctx = db.CreateDbContext();
-        return Task.FromResult(Debts.Load(ctx, Today));
+        return Task.FromResult(Debts.LoadHouseTotals(ctx, Today));
+    }
+
+    public Task<SubscriberArchive> LoadArchiveAsync(int subscriberId, int? year = null, int offset = 0)
+    {
+        using var ctx = db.CreateDbContext();
+        return Task.FromResult(SubscriberArchive.Load(ctx, subscriberId, year, offset));
     }
 
     public Task<AccountingReport> LoadAccountingAsync(int year, int month)
@@ -70,22 +93,35 @@ public sealed class LocalStore(IDbContextFactory<AversDbContext> db, DateOnly to
         return Task.FromResult(AccountingReport.Load(ctx, year, month));
     }
 
-    public Task<PaymentDto> RecordPaymentAsync(int subscriberId, int year, decimal? amount, AppUser user)
+    public async Task<PaymentDto> RecordPaymentAsync(int subscriberId, RecordPaymentRequest request, AppUser user)
     {
         using var ctx = db.CreateDbContext();
         var subscriber = ctx.Subscribers.First(s => s.Id == subscriberId);
-        var (p, error) = Payments.Record(ctx, subscriber, year, null, amount, Today, null, null, user.DisplayName,
+        var (p, error) = await Payments.RecordAsync(ctx, subscriber, request.Year, request.Month, request.Amount,
+            request.PaidAt ?? Today, request.Source, request.PayerName, user.DisplayName,
             ChangeLog.Who(ctx, user.Id), DateTimeOffset.UtcNow);
         return p is null
             ? throw new StoreException(error!)
-            : Task.FromResult(new PaymentDto(p.Id, p.Year, p.Month, p.Tariff, p.Amount, p.PaidAt, p.Source, true, p.RecordedBy));
+            : new PaymentDto(p.Id, p.Year, p.Month, p.Tariff, p.Amount, p.PaidAt, p.Source, true, p.RecordedBy, p.PayerName, p.Revision);
+    }
+
+    public Task<List<IntercomTicket>> LoadIntercomTicketsAsync(int houseId)
+    {
+        using var ctx = db.CreateDbContext();
+        return Task.FromResult(Intercoms.Tickets(ctx, houseId));
     }
 
     public Task SaveCourtCaseAsync(int subscriberId, CourtCase draft) =>
         EditPhonebook((ctx, who) => CourtCases.Save(ctx, subscriberId, draft, who, DateTimeOffset.UtcNow));
 
-    public Task CancelPaymentAsync(int subscriberId, int paymentId) =>
-        EditPhonebook((ctx, who) => PaymentCancellation.Cancel(ctx, subscriberId, paymentId, who, DateTimeOffset.UtcNow));
+    public Task<List<CourtCase>> LoadCourtCasesAsync(int subscriberId)
+    {
+        using var ctx = db.CreateDbContext();
+        return Task.FromResult(CourtCases.Load(ctx, subscriberId));
+    }
+
+    public Task CancelPaymentAsync(int subscriberId, int paymentId, long revision) =>
+        EditPhonebook((ctx, who) => PaymentCancellation.Cancel(ctx, subscriberId, paymentId, who, DateTimeOffset.UtcNow, revision));
 
     public Task<OekImportResult> ImportOekAsync(OekImportRequest request)
     {
@@ -97,6 +133,19 @@ public sealed class LocalStore(IDbContextFactory<AversDbContext> db, DateOnly to
     {
         using var ctx = db.CreateDbContext();
         var s = ctx.Subscribers.First(x => x.Id == subscriberId);
+        var identity = request.Identity is { } details ? new Subscriber
+        {
+            LastName = details.LastName ?? "",
+            FirstName = details.FirstName ?? "",
+            Patronymic = details.Patronymic ?? "",
+            Phone = details.Phone ?? "",
+            Account = details.Account ?? "",
+            PzhreuIndex = details.PzhreuIndex ?? "",
+            PzhreuAccount = details.PzhreuAccount ?? "",
+            OekAccount = details.OekAccount ?? ""
+        } : null;
+        if (identity is not null && SubscriberIdentityEdits.Error(ctx, subscriberId, identity) is { } error)
+            throw new StoreException(error);
         var draft = new Subscriber
         {
             ContractNumber = request.ContractNumber ?? "",
@@ -104,9 +153,26 @@ public sealed class LocalStore(IDbContextFactory<AversDbContext> db, DateOnly to
             ContractTerminated = request.ContractTerminated,
             ContractHolder = request.ContractHolder ?? "",
             Notes = request.Notes ?? "",
-            Benefit = request.Benefit ?? Subscriber.NoBenefit
+            Benefit = request.Benefit ?? Subscriber.NoBenefit,
+            IsLegalEntity = request.LegalEntity is not null,
+            Inn = request.LegalEntity?.Inn ?? "",
+            Kpp = request.LegalEntity?.Kpp ?? "",
+            Ogrn = request.LegalEntity?.Ogrn ?? "",
+            LegalAddress = request.LegalEntity?.Address ?? "",
+            Director = request.LegalEntity?.Director ?? ""
         };
-        SubscriberContracts.Save(ctx, s, draft, Today, ChangeLog.Who(ctx, _userId), DateTimeOffset.UtcNow);
+        try
+        {
+            SubscriberContracts.Save(ctx, s, draft, Today, ChangeLog.Who(ctx, _userId), DateTimeOffset.UtcNow, identity, request.CardRevision);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            throw new StoreException("Карточка абонента изменилась.", concurrentEdit: true);
+        }
+        catch (DbUpdateException e) when (SubscriberIdentityEdits.IsAccountConflict(e))
+        {
+            throw new StoreException("Лицевой счёт уже есть у другого абонента. Обновите карточку.");
+        }
         return Task.CompletedTask;
     }
 
@@ -158,7 +224,7 @@ public sealed class LocalStore(IDbContextFactory<AversDbContext> db, DateOnly to
             Organization = request.Organization is { } o
                 ? new Organization { Name = o.Name ?? "", Branch = o.Branch ?? "", Address = o.Address ?? "", Phones = o.Phones ?? "", HeadName = o.HeadName ?? "", EngineerName = o.EngineerName ?? "" }
                 : null
-        }, ChangeLog.Who(ctx, _userId), DateTimeOffset.UtcNow);
+        }, ChangeLog.Who(ctx, _userId), DateTimeOffset.UtcNow, request.Revision, request.OrganizationRevision);
         return Task.CompletedTask;
     }
 
@@ -227,6 +293,34 @@ public sealed class LocalStore(IDbContextFactory<AversDbContext> db, DateOnly to
         return Task.CompletedTask;
     }
 
+    public Task<List<DocumentInfo>> LoadContractDocumentsAsync(int subscriberId)
+    {
+        using var ctx = db.CreateDbContext();
+        return Task.FromResult(SubscriberDocuments.List(ctx, subscriberId, SubscriberDocuments.ContractKind));
+    }
+
+    public Task<byte[]?> LoadContractDocumentFileAsync(int documentId)
+    {
+        using var ctx = db.CreateDbContext();
+        return Task.FromResult(SubscriberDocuments.File(ctx, documentId, SubscriberDocuments.ContractKind)?.Content);
+    }
+
+    public Task AddContractDocumentAsync(int subscriberId, AddDocumentRequest request)
+    {
+        if (request.Kind != SubscriberDocuments.ContractKind)
+            throw new StoreException("В этом разделе можно добавлять только сканы договора.");
+        if (SubscriberDocuments.Check(request.Kind, request.Name, request.Content) is { } error)
+            throw new StoreException(error);
+        return AddDocumentAsync(subscriberId, request);
+    }
+
+    public Task DeleteContractDocumentAsync(int documentId)
+    {
+        using var ctx = db.CreateDbContext();
+        SubscriberDocuments.Delete(ctx, documentId, ChangeLog.Who(ctx, _userId), DateTimeOffset.UtcNow, SubscriberDocuments.ContractKind);
+        return Task.CompletedTask;
+    }
+
     public Task SaveIntercomPanelAsync(int houseId, IntercomPanel draft)
     {
         using var ctx = db.CreateDbContext();
@@ -253,11 +347,11 @@ public sealed class LocalStore(IDbContextFactory<AversDbContext> db, DateOnly to
 
     public Task SaveHouseAsync(House draft) => EditPhonebook((ctx, who) => Phonebook.SaveHouse(ctx, draft, who, DateTimeOffset.UtcNow));
 
-    public Task DeleteHouseAsync(int id) => EditPhonebook((ctx, who) => Phonebook.DeleteHouse(ctx, id, who, DateTimeOffset.UtcNow));
+    public Task DeleteHouseAsync(int id, long revision) => EditPhonebook((ctx, who) => Phonebook.DeleteHouse(ctx, id, who, DateTimeOffset.UtcNow, revision));
 
     public Task SaveOrganizationAsync(Organization draft) => EditPhonebook((ctx, who) => Phonebook.SaveOrganization(ctx, draft, who, DateTimeOffset.UtcNow));
 
-    public Task DeleteOrganizationAsync(int id) => EditPhonebook((ctx, who) => Phonebook.DeleteOrganization(ctx, id, who, DateTimeOffset.UtcNow));
+    public Task DeleteOrganizationAsync(int id, long revision) => EditPhonebook((ctx, who) => Phonebook.DeleteOrganization(ctx, id, who, DateTimeOffset.UtcNow, revision));
 
     public Task SaveMaterialAsync(Material draft) => EditPhonebook((ctx, who) => Phonebook.SaveMaterial(ctx, draft, who, DateTimeOffset.UtcNow));
 
@@ -297,11 +391,21 @@ public sealed class LocalStore(IDbContextFactory<AversDbContext> db, DateOnly to
         return Task.FromResult(ticket.Number);
     }
 
-    public Task<WorkTicket> SaveTicketAsync(int ticketId, string fault, string mechanic, string workDone, TicketStatus status, DateOnly? doneDate)
+    public Task<WorkTicket> LoadTicketAsync(int ticketId)
+    {
+        using var ctx = db.CreateDbContext();
+        return Task.FromResult(TicketQueries.One(ctx, ticketId) ?? throw new StoreException("Заявка больше недоступна."));
+    }
+
+    public Task<WorkTicket> SaveTicketAsync(int ticketId, long revision, string fault, string mechanic, string workDone, TicketStatus status, DateOnly? doneDate, TicketContactRequest? contact = null)
     {
         using var ctx = db.CreateDbContext();
         var t = ctx.Tickets.First(x => x.Id == ticketId);
+        if (t.Revision != revision)
+            throw new StoreException("Заявка уже изменена другим сотрудником.", concurrentEdit: true);
         var before = ChangeLog.TicketState(t);
+        if (contact is not null && Tickets.CorrectContact(ctx, t, contact.HouseId, contact.Section, contact.Apartment, contact.Phone) is { } error)
+            throw new StoreException(error);
         t.Fault = fault;
         t.Mechanic = mechanic;
         TicketJournal.SetResult(t, workDone, status, doneDate, Today);
@@ -386,5 +490,21 @@ public sealed class LocalStore(IDbContextFactory<AversDbContext> db, DateOnly to
     {
         using var ctx = db.CreateDbContext();
         return Task.FromResult<IReadOnlyList<AccessLogEntry>>(AccessLog.Latest(ctx));
+    }
+
+    public Task<MobileTicketListDto> LoadMobileTicketsAsync(int houseId)
+    {
+        using var ctx = db.CreateDbContext();
+        var query = ctx.Tickets.AsNoTracking().Where(t => t.HouseId == houseId && t.Status != TicketStatus.Done);
+        var intercoms = ctx.IntercomTickets.AsNoTracking().Where(t => t.HouseId == houseId && !t.Done);
+        var total = query.Count() + intercoms.Count();
+        var items = query.OrderByDescending(t => t.Date).ThenByDescending(t => t.Number).ThenByDescending(t => t.Id)
+            .Take(200).Select(t => new MobileTicketDto(t.Id, t.Number, t.Date, t.Section, t.Apartment,
+                Billing.KindTitle(t.Kind), t.Fault, t.Mechanic, TicketJournal.StatusText(t.Status), t.Date.AddDays(TicketJournal.DueDays))).ToList();
+        var intercomItems = intercoms.OrderByDescending(t => t.Date).ThenByDescending(t => t.Id).Take(200)
+            .Select(t => new MobileTicketDto(t.Id, t.Id, t.Date, t.Entrance.ToString(), "", "Домофон · техническая заявка",
+                t.Fault, t.Mechanic, "Принята", null, "Intercom")).ToList();
+        return Task.FromResult(new MobileTicketListDto(total, items.Concat(intercomItems)
+            .OrderByDescending(t => t.Date).ThenByDescending(t => t.Number).ThenBy(t => t.Source).ThenByDescending(t => t.Id).Take(200).ToList()));
     }
 }

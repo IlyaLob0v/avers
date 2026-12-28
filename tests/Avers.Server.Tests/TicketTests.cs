@@ -237,11 +237,38 @@ public class TicketTests
         Assert.True(created.CanEdit);
 
         var update = await client.PutAsJsonAsync($"/api/tickets/{created.Id}",
-            new UpdateTicketRequest(WorkDone: "Заменён штекер", Mechanic: "Малышев Р.А."));
+            new UpdateTicketRequest(WorkDone: "Заменён штекер", Mechanic: "Малышев Р.А.", Revision: created.Revision));
         update.EnsureSuccessStatusCode();
         var done = (await update.Content.ReadFromJsonAsync<TicketDto>())!;
         Assert.Equal("Done", done.Status);
         Assert.Equal(new DateOnly(2026, 8, 31), done.DoneDate);
+    }
+
+    [Fact]
+    public async Task ConcurrentTicketEditors_OneSaveWinsAndRetryRequiresCurrentRevision()
+    {
+        await using var app = new AversApp();
+        var dispatcher = await app.LoginAsync("sokolova");
+        var head = await app.LoginAsync("orlov");
+        var original = (await dispatcher.GetFromJsonAsync<List<TicketDto>>("/api/tickets"))!.First(t => t.CanEdit);
+        var url = $"/api/tickets/{original.Id}";
+        var colleague = (await head.GetFromJsonAsync<TicketDto>(url))!;
+        var results = await Task.WhenAll(
+            dispatcher.PutAsJsonAsync(url, new UpdateTicketRequest(Fault: "Черновик диспетчера", Revision: original.Revision)),
+            head.PutAsJsonAsync(url, new UpdateTicketRequest(Fault: "Черновик начальника", Revision: colleague.Revision)));
+        var success = Assert.Single(results, r => r.StatusCode == HttpStatusCode.OK);
+        var conflict = Assert.Single(results, r => r.StatusCode == HttpStatusCode.Conflict);
+        Assert.Contains("urn:avers:concurrent-edit", await conflict.Content.ReadAsStringAsync());
+        var winner = (await success.Content.ReadFromJsonAsync<TicketDto>())!;
+        Assert.Equal(original.Revision + 1, winner.Revision);
+        var missing = await head.PutAsJsonAsync(url, new UpdateTicketRequest(Fault: "Без версии"));
+        Assert.Equal(HttpStatusCode.Conflict, missing.StatusCode);
+        var current = (await head.GetFromJsonAsync<TicketDto>(url))!;
+        Assert.Equal((winner.Fault, winner.Revision), (current.Fault, current.Revision));
+        var retry = await head.PutAsJsonAsync(url, new UpdateTicketRequest(Mechanic: "Согласовано", Revision: current.Revision));
+        var reconciled = await retry.Content.ReadFromJsonAsync<TicketDto>();
+        Assert.Equal((winner.Fault, winner.Revision + 1, "Согласовано"),
+            (reconciled!.Fault, reconciled.Revision, reconciled.Mechanic));
     }
 
     [Fact]
@@ -254,15 +281,15 @@ public class TicketTests
             .Content.ReadFromJsonAsync<TicketDto>())!;
 
         var deferred = await client.PutAsJsonAsync($"/api/tickets/{created.Id}",
-            new UpdateTicketRequest(WorkDone: "Осмотр, нет доступа на техэтаж", Status: "Deferred"));
-        var future = await client.PutAsJsonAsync($"/api/tickets/{created.Id}",
-            new UpdateTicketRequest(WorkDone: "Заменён штекер", Status: "Done", DoneDate: new DateOnly(2026, 9, 1)));
-        var beforeAccepted = await client.PutAsJsonAsync($"/api/tickets/{created.Id}",
-            new UpdateTicketRequest(WorkDone: "Заменён штекер", Status: "Done", DoneDate: new DateOnly(2026, 8, 30)));
-        var done = await client.PutAsJsonAsync($"/api/tickets/{created.Id}",
-            new UpdateTicketRequest(WorkDone: "Заменён штекер", Status: "Done", DoneDate: new DateOnly(2026, 8, 31)));
-
+            new UpdateTicketRequest(WorkDone: "Осмотр, нет доступа на техэтаж", Status: "Deferred", Revision: created.Revision));
         var d = (await deferred.Content.ReadFromJsonAsync<TicketDto>())!;
+        var future = await client.PutAsJsonAsync($"/api/tickets/{created.Id}",
+            new UpdateTicketRequest(WorkDone: "Заменён штекер", Status: "Done", DoneDate: new DateOnly(2026, 9, 1), Revision: d.Revision));
+        var beforeAccepted = await client.PutAsJsonAsync($"/api/tickets/{created.Id}",
+            new UpdateTicketRequest(WorkDone: "Заменён штекер", Status: "Done", DoneDate: new DateOnly(2026, 8, 30), Revision: d.Revision));
+        var done = await client.PutAsJsonAsync($"/api/tickets/{created.Id}",
+            new UpdateTicketRequest(WorkDone: "Заменён штекер", Status: "Done", DoneDate: new DateOnly(2026, 8, 31), Revision: d.Revision));
+
         Assert.Equal(("Deferred", (DateOnly?)null), (d.Status, d.DoneDate));
         Assert.Equal((HttpStatusCode.BadRequest, HttpStatusCode.BadRequest), (future.StatusCode, beforeAccepted.StatusCode));
         var t = (await done.Content.ReadFromJsonAsync<TicketDto>())!;
@@ -292,11 +319,11 @@ public class TicketTests
         Assert.False(foreign.CanEdit);
         Assert.Contains(all!, t => t.CanEdit);
 
-        var denied = await dispatcher.PutAsJsonAsync($"/api/tickets/{foreign.Id}", new UpdateTicketRequest(Mechanic: "Иванов"));
+        var denied = await dispatcher.PutAsJsonAsync($"/api/tickets/{foreign.Id}", new UpdateTicketRequest(Mechanic: "Иванов", Revision: foreign.Revision));
         Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
 
         var head = await app.LoginAsync("orlov");
-        var allowed = await head.PutAsJsonAsync($"/api/tickets/{foreign.Id}", new UpdateTicketRequest(Mechanic: "Иванов"));
+        var allowed = await head.PutAsJsonAsync($"/api/tickets/{foreign.Id}", new UpdateTicketRequest(Mechanic: "Иванов", Revision: foreign.Revision));
         allowed.EnsureSuccessStatusCode();
     }
 

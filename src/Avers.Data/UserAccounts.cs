@@ -38,6 +38,11 @@ public static class UserAccounts
         var user = isNew ? new AppUser() : db.Users.FirstOrDefault(u => u.Id == draft.Id);
         if (user is null)
             return "Сотрудник не найден.";
+        if (draft.Role is UserRole.Accountant or UserRole.ChiefAccountant ||
+            user.Role is UserRole.Accountant or UserRole.ChiefAccountant)
+            return "Финансовые роли и их учётные записи обслуживаются отдельно на сервере.";
+        if (draft.CanEditAccount && !RoleCatalog.CanEditAccount(draft.Role, true))
+            return "Для этой роли недоступны правка лицевых счетов и приём оплат.";
         if (isNew)
             db.Users.Add(user);
 

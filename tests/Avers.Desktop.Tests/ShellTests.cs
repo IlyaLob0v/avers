@@ -1,6 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
+using Avalonia.LogicalTree;
 using Avalonia.VisualTree;
 using Avers.Data;
 using Avers.Desktop.Controls;
@@ -11,6 +12,55 @@ namespace Avers.Desktop.Tests;
 
 public class ShellTests
 {
+    [AvaloniaFact]
+    public void Modules_AreCreatedOnDemandAndClearedOnLogout()
+    {
+        using var app = new DesktopApp("sokolova", selectRecord: false);
+        var pages = app.Window.FindControl<Panel>("ModulePages")!;
+        Assert.Single(pages.Children);
+        app.Go(AppModule.Abon);
+        var page = Assert.Single(pages.Children, c => c.IsEffectivelyVisible);
+        app.Go(AppModule.Desktop);
+        app.Go(AppModule.Abon);
+        Assert.Equal(2, pages.Children.Count);
+        Assert.Same(page, Assert.Single(pages.Children, c => c.IsEffectivelyVisible));
+        app.Vm.LogoutCommand.Execute(null);
+        app.Pump();
+        Assert.Empty(pages.Children);
+    }
+
+    [AvaloniaTheory]
+    [InlineData("sokolova", true)]
+    [InlineData("lawyer", false)]
+    public void Desktop_MapShortcutAndVersion(string login, bool hasMapAccess)
+    {
+        using var app = new DesktopApp(login);
+        app.Go(AppModule.Desktop);
+        var shortcut = app.Window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "CityMapShortcut");
+        Assert.Equal(hasMapAccess, shortcut.IsEffectivelyVisible);
+        Assert.Equal(app.Vm.OpenMapCommand, shortcut.Command);
+        Assert.False(shortcut.IsEnabled); // Локальная учебная база не подключена к серверу карты.
+        var version = app.Window.FindControl<TextBlock>("ShellVersion")!;
+        Assert.True(version.IsEffectivelyVisible);
+        Assert.Equal(app.Vm.ApplicationVersion, version.Text);
+    }
+
+    [AvaloniaFact]
+    public void ChangeLog_CanSwitchBackFromViewsToChanges()
+    {
+        using var app = new DesktopApp();
+        app.Go(AppModule.ChangeLog);
+        var radios = app.Window.GetVisualDescendants().OfType<RadioButton>().Where(r => r.IsEffectivelyVisible).ToArray();
+        var views = radios.Single(r => Equals(r.Content, "Просмотры данных абонентов"));
+        var changes = radios.Single(r => Equals(r.Content, "Изменения"));
+        views.IsChecked = true;
+        app.Pump();
+        Assert.True(app.Vm.ChangeLogScreen.ShowViews);
+        changes.IsChecked = true;
+        app.Pump();
+        Assert.False(app.Vm.ChangeLogScreen.ShowViews);
+    }
+
     [AvaloniaTheory]
     [InlineData("admin")]
     [InlineData("engineer")]
@@ -26,8 +76,14 @@ public class ShellTests
         {
             app.Go(module);
             Assert.Equal(module, app.Vm.Module);
+            Assert.Single(app.Window.FindControl<Panel>("ModulePages")!.Children, c => c.IsEffectivelyVisible);
             Assert.DoesNotContain("Макет", app.Vm.Status);
             Assert.NotNull(app.Window.CaptureRenderedFrame());
+            var unbound = app.Window.GetLogicalDescendants().OfType<Button>()
+                .Where(button => button.GetType() == typeof(Button) && button.IsEffectivelyVisible && button.Command is null)
+                .Select(button => $"{module}: {button.Content}")
+                .ToArray();
+            Assert.Empty(unbound);
         }
     }
 
@@ -35,7 +91,8 @@ public class ShellTests
     public async Task Find_ByCallerPhone_OpensApartment()
     {
         using var app = new DesktopApp("sokolova");
-        app.Go(AppModule.Abon);
+        app.Vm.ShowSubscriberSearchCommand.Execute(null);
+        app.Pump();
         var radio = app.Window.GetVisualDescendants().OfType<RadioButton>().Single(r => r.IsEffectivelyVisible && Equals(r.Content, "Телефону"));
         radio.Command!.Execute(radio.CommandParameter);
 
@@ -125,14 +182,24 @@ public class ShellTests
     [InlineData("orlov", true)]     // начальник АДС
     [InlineData("sokolova", true)]  // пользователь АДС
     [InlineData("engineer", false)] // главный инженер только смотрит
-    public void Journal_AcceptButton_EnabledRightAfterLogin(string login, bool enabled)
+    public void Journal_CreationEntry_RespectsRoleRightAfterLogin(string login, bool enabled)
     {
         using var app = new DesktopApp(login);
         app.Go(AppModule.Disp);
 
-        var accept = app.Window.GetVisualDescendants().OfType<Button>()
-            .Single(b => b.IsEffectivelyVisible && Equals(b.Content, "Принять заявку"));
-        Assert.Equal(enabled, accept.IsEnabled);
+        var create = app.Window.GetVisualDescendants().OfType<Button>()
+            .Single(b => Equals(b.Content, "Новая заявка"));
+        Assert.Equal(enabled, create.IsEffectivelyVisible);
+        Assert.Equal(enabled, app.Vm.TicketsScreen.CanAcceptTickets);
+        app.Vm.TicketsScreen.ShowNewTicketCommand.Execute(null);
+        app.Pump();
+        Assert.Equal(enabled, app.Vm.TicketsScreen.IsNewTicketOpen);
+        if (enabled)
+        {
+            var accept = app.Window.GetVisualDescendants().OfType<Button>()
+                .Single(b => b.IsEffectivelyVisible && Equals(b.Content, "Принять заявку"));
+            Assert.True(accept.IsEffectivelyEnabled);
+        }
     }
 
     [AvaloniaFact]
@@ -478,7 +545,7 @@ public class ShellTests
     }
 
     [AvaloniaFact]
-    public async Task Claim_OpensNoticeInWordAndCourtPackageAsPdf()
+    public async Task Claim_OpensNoticeInWordAndCourtPackageAsArchive()
     {
         using var app = new DesktopApp("lawyer");
         app.Go(AppModule.Claim);
@@ -491,31 +558,50 @@ public class ShellTests
         Assert.Equal(2, opened.Count);
         using (var word = DocumentFormat.OpenXml.Packaging.WordprocessingDocument.Open(opened[0], false))
             Assert.Contains("10 (десяти) календарных дней", word.MainDocumentPart!.Document!.Body!.InnerText);
-        Assert.StartsWith("%PDF", File.ReadAllText(opened[1])[..4]);
-        var pages = System.Text.RegularExpressions.Regex.Count(File.ReadAllText(opened[1]), @"/Type /Page\b");
+        using var archive = System.IO.Compression.ZipFile.OpenRead(opened[1]);
+        using var pdfReader = new StreamReader(archive.GetEntry("расчёт.pdf")!.Open());
+        var pdf = await pdfReader.ReadToEndAsync();
+        Assert.StartsWith("%PDF", pdf);
+        var pages = System.Text.RegularExpressions.Regex.Count(pdf, @"/Type /Page\b");
         Assert.True(pages >= 2, $"В пакете {pages} стр.: справка и хотя бы один год оплат.");
         Assert.Contains("пакет для суда", app.Vm.Status);
     }
 
     [AvaloniaFact]
-    public void Legal_PrintAllClaims_OneWordFileForDebtorsNotInCourt()
+    public async Task Legal_PrintAllClaims_OneWordFileForDebtorsNotInCourt()
     {
         using var app = new DesktopApp("lawyer");
         app.Go(AppModule.Legal);
         var opened = new List<string>();
         app.Vm.OpenFile = opened.Add;
 
-        app.Vm.LegalScreen.PrintAllClaimsCommand.Execute(null);
+        await app.Vm.LegalScreen.PrintAllClaimsCommand.ExecuteAsync(null);
 
         var file = Assert.Single(opened);
-        string text;
-        using (var word = DocumentFormat.OpenXml.Packaging.WordprocessingDocument.Open(file, false))
-            text = word.MainDocumentPart!.Document!.Body!.InnerText;
-        var expected = app.Vm.LegalScreen.Debtors.Where(d => d.Unpaid >= Billing.ClaimUnpaidMonths && d.CourtCase is null && d.ContractTerminated is null).ToList();
+        using var word = DocumentFormat.OpenXml.Packaging.WordprocessingDocument.Open(file, false);
+        var body = word.MainDocumentPart!.Document!.Body!;
+        var expected = app.Vm.LegalScreen.Debtors.Where(d => !d.IsLegalEntity && d.Debt > 0 && d.Unpaid >= Billing.ClaimUnpaidMonths && d.CourtCase is null && d.ContractTerminated is null).ToList();
         Assert.NotEmpty(expected);
-        Assert.All(expected, d => Assert.Contains(d.Address, text));
-        Assert.All(app.Vm.LegalScreen.Debtors.Where(d => d.CourtCase is not null), d => Assert.DoesNotContain(d.Address + ".", text));
+        var addresses = body.Elements<DocumentFormat.OpenXml.Wordprocessing.Paragraph>()
+            .Select(p => p.InnerText).Where(s => s.StartsWith("Россия, ", StringComparison.Ordinal));
+        Assert.Equal(expected.Select(d => $"Россия, г. Омск, {d.Address}."), addresses);
+        Assert.Equal(expected.Count - 1, body.Descendants<DocumentFormat.OpenXml.Wordprocessing.Break>()
+            .Count(b => b.Type?.Value == DocumentFormat.OpenXml.Wordprocessing.BreakValues.Page));
         Assert.Contains($"уведомлений: {expected.Count}", app.Vm.Status);
+    }
+
+    [AvaloniaFact]
+    public async Task Legal_PrintAllClaims_ChangingFilterDiscardsDocument()
+    {
+        using var app = new DesktopApp("lawyer");
+        var screen = app.Vm.LegalScreen;
+        var opened = new List<string>();
+        app.Vm.OpenFile = opened.Add;
+        var pending = screen.PrintAllClaimsCommand.ExecuteAsync(null);
+        Assert.True(screen.PrintAllClaimsCommand.IsRunning);
+        screen.ClientFilter = "Юрлица";
+        await pending;
+        Assert.Empty(opened);
     }
 
     [AvaloniaFact]
@@ -657,20 +743,50 @@ public class ShellTests
     }
 
     [AvaloniaFact]
-    public void Debtors_ExportToExcel()
+    public async Task Debtors_ExportToExcel()
     {
         using var app = new DesktopApp("lawyer");
         string? opened = null;
         app.Vm.OpenFile = path => opened = path;
 
-        app.Vm.LegalScreen.ExportDebtorsCommand.Execute(null);
+        await app.Vm.LegalScreen.ExportDebtorsCommand.ExecuteAsync(null);
 
         using var book = new ClosedXML.Excel.XLWorkbook(opened!);
         Assert.Equal(app.Vm.LegalScreen.Debtors.Count, book.Worksheet(1).RowsUsed().Count() - 2);
     }
 
     [AvaloniaFact]
-    public void Debtors_FilterBySumMonthsAddressAndCase_ExportsSelection()
+    public async Task Debtors_BadThresholdNeverExpandsBulkSelection()
+    {
+        using var app = new DesktopApp("lawyer");
+        var screen = app.Vm.LegalScreen;
+        var opened = new List<string>();
+        app.Vm.OpenFile = opened.Add;
+        Assert.NotEmpty(screen.Debtors);
+        foreach (var (sum, months) in new[] { ("12О0", ""), ("-1", ""), ("1,234", ""), ("", "2.5"), ("", "-1") })
+        {
+            screen.DebtFrom = sum;
+            screen.UnpaidFrom = months;
+            Assert.False(string.IsNullOrEmpty(screen.FilterError));
+            Assert.Empty(screen.Debtors);
+            Assert.False(screen.ExportDebtorsCommand.CanExecute(null));
+            Assert.False(screen.PrintAllClaimsCommand.CanExecute(null));
+            await screen.ExportDebtorsCommand.ExecuteAsync(null);
+            await screen.PrintAllClaimsCommand.ExecuteAsync(null);
+            Assert.Empty(opened);
+        }
+        screen.UnpaidFrom = "";
+        screen.DebtFrom = "0,50";
+        Assert.Null(screen.FilterError);
+        var expected = screen.Debtors.Select(row => row.Account).ToArray();
+        Assert.NotEmpty(expected);
+        screen.DebtFrom = "0.50";
+        Assert.Equal(expected, screen.Debtors.Select(row => row.Account));
+        Assert.True(screen.ExportDebtorsCommand.CanExecute(null));
+    }
+
+    [AvaloniaFact]
+    public async Task Debtors_FilterBySumMonthsAddressAndCase_ExportsSelection()
     {
         using var app = new DesktopApp("lawyer");
         var screen = app.Vm.LegalScreen;
@@ -689,10 +805,46 @@ public class ShellTests
         screen.CaseFilter = "Любые";
         screen.AddressFilter = street.ToLower();
         Assert.All(screen.Debtors, d => Assert.Contains(street, d.Address));
-        Assert.Equal($"Показано {screen.Debtors.Count} из {all.Count}", screen.DebtorsCountText);
+        Assert.Equal($"1–{screen.Debtors.Count} из {screen.Debtors.Count}", screen.DebtorsCountText);
 
-        screen.ExportDebtorsCommand.Execute(null);
+        await screen.ExportDebtorsCommand.ExecuteAsync(null);
         using var book = new ClosedXML.Excel.XLWorkbook(opened!);
         Assert.Equal(screen.Debtors.Count, book.Worksheet(1).RowsUsed().Count() - 2);
+    }
+
+    [AvaloniaFact]
+    public async Task Debtors_ChangingSelectionDuringExportDoesNotOpenStaleReport()
+    {
+        using var app = new DesktopApp("lawyer");
+        var screen = app.Vm.LegalScreen;
+        string? opened = null;
+        app.Vm.OpenFile = path => opened = path;
+        var export = screen.ExportDebtorsCommand.ExecuteAsync(null);
+        Assert.True(screen.ExportDebtorsCommand.IsRunning);
+        screen.DebtFrom = "ошибка";
+        await export;
+        Assert.Null(opened);
+        Assert.False(screen.ExportDebtorsCommand.IsRunning);
+    }
+
+    [AvaloniaFact]
+    public void Map_OnLocalDemoBase_ExplainsItNeedsServer()
+    {
+        using var app = new DesktopApp("sokolova");
+        var opened = new List<string>();
+        app.Vm.OpenFile = opened.Add;
+
+        app.Vm.OpenMapCommand.Execute(null);
+
+        Assert.Empty(opened);
+        Assert.Equal("Карта работает, когда программа подключена к серверу Аверса.", app.Vm.Status);
+    }
+
+    [AvaloniaFact]
+    public void Map_IsHiddenForLawyer()
+    {
+        using var app = new DesktopApp("lawyer");
+
+        Assert.False(app.Vm.CanOpenMap);
     }
 }

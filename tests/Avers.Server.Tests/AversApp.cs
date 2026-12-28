@@ -19,11 +19,21 @@ namespace Avers.Server.Tests;
 public sealed class AversApp : WebApplicationFactory<Program>
 {
     public static readonly DateOnly Today = new(2026, 8, 31);
+    public bool UseConnectionPool { get; init; }
 
     private static readonly string? Postgres = Environment.GetEnvironmentVariable("AVERS_TEST_POSTGRES");
 
     private readonly string _databaseFile = Path.Combine(Path.GetTempPath(), $"avers-server-test-{Guid.NewGuid():N}.db");
     private readonly string _databaseName = $"avers_test_{Guid.NewGuid():N}";
+
+    public async Task CreateWithCLocaleAsync()
+    {
+        await using var connection = new NpgsqlConnection($"{Postgres};Database=postgres;Pooling=False");
+        await connection.OpenAsync();
+        await using var create = new NpgsqlCommand(
+            $"CREATE DATABASE {_databaseName} TEMPLATE template0 ENCODING 'UTF8' LOCALE_PROVIDER libc LOCALE 'C'", connection);
+        await create.ExecuteNonQueryAsync();
+    }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -36,7 +46,7 @@ public sealed class AversApp : WebApplicationFactory<Program>
         }
         else
         {
-            builder.UseSetting("ConnectionStrings:Avers", $"{Postgres};Database={_databaseName};Pooling=False");
+            builder.UseSetting("ConnectionStrings:Avers", $"{Postgres};Database={_databaseName};Pooling={UseConnectionPool}");
             builder.UseSetting("Avers:Database:Provider", "Postgres");
         }
         builder.UseSetting("Avers:Database:SeedDemo", "true");
@@ -61,6 +71,10 @@ public sealed class AversApp : WebApplicationFactory<Program>
         await using var scope = Services.CreateAsyncScope();
         return await action(scope.ServiceProvider.GetRequiredService<AversDbContext>());
     }
+
+    public void GrantFinance(int userId, string organization) =>
+        Services.GetRequiredService<Microsoft.Extensions.Configuration.IConfiguration>()
+            [$"Avers:Finance:Users:{userId}:0"] = organization;
 
     public override async ValueTask DisposeAsync()
     {

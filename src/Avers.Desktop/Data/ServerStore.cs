@@ -6,12 +6,13 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Avers.Contracts;
 using Avers.Data;
+using Avers.Data.Finance;
 using Avers.Domain;
 
 namespace Avers.Desktop.Data;
 
 /// <summary>Общая база через сервер Аверса. Права проверяет сервер; рабочая дата — сегодняшняя.</summary>
-public sealed class ServerStore(HttpClient http) : IAversStore
+public sealed class ServerStore(HttpClient http, string? pendingDirectory = null) : IAversStore
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
@@ -19,6 +20,7 @@ public sealed class ServerStore(HttpClient http) : IAversStore
     };
 
     public bool IsShared => true;
+    public PaymentJournal? PaymentJournal { get; private set; }
 
     private readonly HttpClient http = WithVersion(http);
 
@@ -34,6 +36,13 @@ public sealed class ServerStore(HttpClient http) : IAversStore
 
     public IReadOnlyList<AppUser> LoginUsers() => [];
 
+    // Токен в адрес не кладём: на терминальном сервере строку запуска браузера видят другие сеансы. Страница просит вход сама.
+    public Uri? MapAddress(int? houseId)
+    {
+        var version = typeof(ServerStore).Assembly.GetName().Version?.ToString(3);
+        return new(http.BaseAddress!, $"m/?v={version}#map" + (houseId is { } id ? $"={id}" : ""));
+    }
+
     public async Task<AppUser> SignInAsync(string login, string password)
     {
         SignOut();
@@ -47,6 +56,8 @@ public sealed class ServerStore(HttpClient http) : IAversStore
         http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token!.AccessToken);
 
         var me = await Read<CurrentUserDto>(() => http.GetAsync("api/auth/me"));
+        PaymentJournal = new(pendingDirectory ?? Path.Combine(AversPaths.DataDirectory, "PendingPayments"),
+            http.BaseAddress!, me.Id, ResolvePaymentAsync);
         return new AppUser
         {
             Id = me.Id,
@@ -58,41 +69,124 @@ public sealed class ServerStore(HttpClient http) : IAversStore
         };
     }
 
-    public void SignOut() => http.DefaultRequestHeaders.Authorization = null;
-
-    public async Task<AversSnapshot> LoadAsync(AppUser user) =>
-        (await Read<AversSnapshot>(() => http.GetAsync("api/desktop/snapshot"))).Link();
-
-    public async Task<List<Subscriber>> LoadHouseAsync(House house) =>
-        (await Read<HouseSubscribers>(() => http.GetAsync($"api/houses/{house.Id}/subscribers"))).Link(house);
-
-    public async Task<(int Id, int HouseId)?> FindSubscriberAsync(SearchMode mode, string query, string street, string house, string apartment)
+    public void SignOut()
     {
-        var url = $"api/subscribers?mode={mode}&q={Uri.EscapeDataString(query)}&street={Uri.EscapeDataString(street)}" +
-                  $"&house={Uri.EscapeDataString(house)}&apartment={Uri.EscapeDataString(apartment)}";
-        var found = await Read<List<SubscriberListItem>>(() => http.GetAsync(url));
-        return found.FirstOrDefault() is { } s ? (s.Id, s.HouseId) : null;
+        PaymentJournal = null;
+        http.DefaultRequestHeaders.Authorization = null;
     }
 
-    public Task<Debts> LoadDebtsAsync() => Read<Debts>(() => http.GetAsync("api/debts"));
+    private async Task<PaymentResolution> ResolvePaymentAsync(int subscriberId, Guid id)
+    {
+        try
+        {
+            var result = await Read<PaymentResolution>(() => http.PostAsync($"api/subscribers/{subscriberId}/payments/{id}/resolve", null));
+            if (result?.OperationId == id) return result;
+        }
+        catch (Exception e) when (e is HttpRequestException or IOException or TaskCanceledException or JsonException or NotSupportedException) { }
+        throw new StoreException("Сервер не подтвердил результат. Повторите проверку.");
+    }
+
+    public async Task<AversSnapshot> LoadAsync(AppUser user) =>
+        (await Read<AversSnapshot>(() => http.GetAsync("api/desktop/snapshot?compact=true")).ConfigureAwait(false)).Link();
+
+    public Task<HouseSubscribers> LoadHouseDataAsync(int houseId, int? subscriberId, bool afterPayment)
+    {
+        var url = $"api/houses/{houseId}/subscribers";
+        if (subscriberId is { } id) url += $"?subscriberId={id}";
+        if (afterPayment && subscriberId != null) url += "&includeSettings=true&selectedOnly=true";
+        return Read<HouseSubscribers>(() => http.GetAsync(url));
+    }
+
+    public async Task<List<SubscriberMatch>> FindSubscribersAsync(SearchMode mode, string query, string street, string house, string apartment, string section)
+    {
+        var url = $"api/subscribers?mode={mode}&q={Uri.EscapeDataString(query)}&street={Uri.EscapeDataString(street)}" +
+                  $"&house={Uri.EscapeDataString(house)}&apartment={Uri.EscapeDataString(apartment)}&section={Uri.EscapeDataString(section)}";
+        var found = await Read<List<SubscriberListItem>>(() => http.GetAsync(url));
+        return found.Select(s => new SubscriberMatch(s.Id, s.HouseId, s.Account, s.FullName, s.Address, s.Apartment, s.Section)).ToList();
+    }
+
+    public Task<Debts> LoadDebtsAsync(DebtorFilter? filter = null, int offset = 0, bool all = false, CancellationToken cancellationToken = default)
+    {
+        filter ??= new();
+        var url = $"api/debts?offset={offset}&all={all}&debtFrom={filter.DebtFrom.ToString(System.Globalization.CultureInfo.InvariantCulture)}"
+            + $"&unpaidFrom={filter.UnpaidFrom}&address={Uri.EscapeDataString(filter.Address)}"
+            + (filter.HasCase is { } hasCase ? $"&hasCase={hasCase}" : "")
+            + (filter.IsLegalEntity is { } legal ? $"&isLegalEntity={legal}" : "")
+            + $"&courtHistory={filter.CourtHistory}";
+        return Read<Debts>(() => http.GetAsync(url, cancellationToken));
+    }
+
+    public Task<Dictionary<int, decimal>> LoadDebtTotalsAsync() =>
+        Read<Dictionary<int, decimal>>(() => http.GetAsync("api/reports/debts-by-house"));
+
+    public Task<SubscriberArchive> LoadArchiveAsync(int subscriberId, int? year = null, int offset = 0) =>
+        Read<SubscriberArchive>(() => http.GetAsync($"api/subscribers/{subscriberId}/jack-payments?offset={offset}"
+            + (year is { } y ? $"&year={y}" : "")));
 
     public Task<AccountingReport> LoadAccountingAsync(int year, int month) =>
         Read<AccountingReport>(() => http.GetAsync($"api/reports/accounting?year={year}&month={month}"));
 
-    public Task<PaymentDto> RecordPaymentAsync(int subscriberId, int year, decimal? amount, AppUser user) =>
-        Read<PaymentDto>(() => http.PostAsJsonAsync($"api/subscribers/{subscriberId}/payments", new RecordPaymentRequest(year, Amount: amount), Json));
+    public Task<string[]> FinanceOrganizationsAsync() =>
+        Read<string[]>(() => http.GetAsync("api/finance/organizations"));
+
+    public Task<FinancePeriod> FinancePeriodAsync(string organization, int year, int month) =>
+        Read<FinancePeriod>(() => http.GetAsync($"api/finance/periods/{year}/{month}?organization={Uri.EscapeDataString(organization)}"));
+
+    public Task<QuarterMonth[]> FinanceQuarterAsync(string organization, int year, int quarter) =>
+        Read<QuarterMonth[]>(() => http.GetAsync($"api/finance/quarters/{year}/{quarter}?organization={Uri.EscapeDataString(organization)}"));
+
+    public Task<FinancePeriod> FinanceSnapshotAsync(Guid id) =>
+        Read<FinancePeriod>(() => http.GetAsync($"api/finance/snapshots/{id}"));
+
+    public async Task<FinancePeriod> PreviewFinanceAsync(FinancePeriod period, Stream workbook)
+    {
+        using var content = new StreamContent(workbook);
+        content.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+        var path = $"api/finance/batches/preview?organization={Uri.EscapeDataString(period.Organization)}" +
+                   $"&year={period.Year}&month={period.Month}&revision={period.Revision}";
+        return await Read<FinancePeriod>(() => http.PostAsync(path, content));
+    }
+
+    public Task<FinancePeriod> DecideFinanceAsync(Guid id, string action, FinanceCommand command) =>
+        Read<FinancePeriod>(() => http.PostAsJsonAsync($"api/finance/snapshots/{id}/{action}", command, Json));
+
+    public async Task<byte[]> DownloadFinanceAsync(Guid id)
+    {
+        using var response = await Send(() => http.GetAsync($"api/finance/exports/{id}"));
+        await EnsureSuccess(response);
+        return await response.Content.ReadAsByteArrayAsync();
+    }
+
+    public async Task<PaymentDto> RecordPaymentAsync(int subscriberId, RecordPaymentRequest request, AppUser user)
+    {
+        try
+        {
+            var paid = await Read<PaymentDto>(() => http.PostAsJsonAsync($"api/subscribers/{subscriberId}/payments", request, Json));
+            if (paid is not { IsPaid: true, Amount: not null, Month: >= 1 and <= 12 } || paid.Year != request.Year ||
+                request.Month is { } month && paid.Month != month || request.Amount is { } amount && paid.Amount != amount)
+                throw new StoreException("Сервер не подтвердил месяц и сумму оплаты.", outcomeUnknown: true);
+            return paid;
+        }
+        catch (Exception e) when (e is HttpRequestException or IOException or TaskCanceledException or JsonException or NotSupportedException)
+        {
+            throw new StoreException("Подтверждение оплаты от сервера не получено.", outcomeUnknown: true);
+        }
+    }
 
     public Task SaveCourtCaseAsync(int subscriberId, CourtCase draft)
     {
         var request = new CourtCaseRequest(draft.OrderNumber, draft.OrderDate, draft.Court, draft.Amount, draft.Status,
-            draft.StateDuty, draft.WritSentTo, draft.WritSentDate, draft.Receipts, draft.Notes);
+            draft.StateDuty, draft.WritSentTo, draft.WritSentDate, draft.Receipts, draft.Notes, draft.Revision);
         return Write(() => draft.Id == 0
             ? http.PostAsJsonAsync($"api/subscribers/{subscriberId}/court-cases", request, Json)
             : http.PutAsJsonAsync($"api/subscribers/{subscriberId}/court-cases/{draft.Id}", request, Json));
     }
 
-    public Task CancelPaymentAsync(int subscriberId, int paymentId) =>
-        Write(() => http.DeleteAsync($"api/subscribers/{subscriberId}/payments/{paymentId}"));
+    public Task<List<CourtCase>> LoadCourtCasesAsync(int subscriberId) =>
+        Read<List<CourtCase>>(() => http.GetAsync($"api/subscribers/{subscriberId}/court-cases"));
+
+    public Task CancelPaymentAsync(int subscriberId, int paymentId, long revision) =>
+        Write(() => http.DeleteAsync($"api/subscribers/{subscriberId}/payments/{paymentId}?revision={revision}"));
 
     public Task<OekImportResult> ImportOekAsync(OekImportRequest request) =>
         Read<OekImportResult>(() => http.PostAsJsonAsync("api/oek/import", request, Json));
@@ -158,6 +252,23 @@ public sealed class ServerStore(HttpClient http) : IAversStore
     public Task DeleteDocumentAsync(int documentId) =>
         Write(() => http.DeleteAsync($"api/documents/{documentId}"));
 
+    public Task<List<DocumentInfo>> LoadContractDocumentsAsync(int subscriberId) =>
+        Read<List<DocumentInfo>>(() => http.GetAsync($"api/subscribers/{subscriberId}/contract-documents"));
+
+    public async Task<byte[]?> LoadContractDocumentFileAsync(int documentId)
+    {
+        using var response = await Send(() => http.GetAsync($"api/contract-documents/{documentId}/file"));
+        if (response.StatusCode == HttpStatusCode.NotFound) return null;
+        await EnsureSuccess(response);
+        return await response.Content.ReadAsByteArrayAsync();
+    }
+
+    public Task AddContractDocumentAsync(int subscriberId, AddDocumentRequest request) =>
+        Write(() => http.PostAsJsonAsync($"api/subscribers/{subscriberId}/contract-documents", request, Json));
+
+    public Task DeleteContractDocumentAsync(int documentId) =>
+        Write(() => http.DeleteAsync($"api/contract-documents/{documentId}"));
+
     public Task SaveIntercomPanelAsync(int houseId, IntercomPanel draft)
     {
         var request = new IntercomPanelRequest(draft.Entrance, draft.PanelType, draft.SwitchBlock, draft.Keys, draft.Power);
@@ -165,6 +276,19 @@ public sealed class ServerStore(HttpClient http) : IAversStore
             ? http.PostAsJsonAsync($"api/houses/{houseId}/intercoms", request, Json)
             : http.PutAsJsonAsync($"api/houses/{houseId}/intercoms/{draft.Id}", request, Json));
     }
+
+    public async Task<List<IntercomTicket>> LoadIntercomTicketsAsync(int houseId) =>
+        (await Read<List<IntercomTicketDto>>(() => http.GetAsync($"api/houses/{houseId}/intercom-tickets")))
+            .Select(t => new IntercomTicket
+            {
+                Id = t.Id,
+                HouseId = t.HouseId,
+                Date = t.Date,
+                Entrance = t.Entrance,
+                Fault = t.Fault,
+                Mechanic = t.Mechanic,
+                Done = t.Done
+            }).ToList();
 
     public Task AddIntercomTicketAsync(int houseId, IntercomTicket draft) =>
         Write(() => http.PostAsJsonAsync($"api/houses/{houseId}/intercom-tickets",
@@ -180,15 +304,15 @@ public sealed class ServerStore(HttpClient http) : IAversStore
 
     public Task SaveHouseAsync(House draft) =>
         Upsert("houses", draft.Id, new HouseRequest(draft.StreetId, draft.Number, draft.PzhreuIndex, draft.PzhreuAccount,
-            draft.Floors, draft.Entrances, draft.Risers, draft.Apartments, draft.Zone, draft.OrganizationId, draft.Serviced));
+            draft.Floors, draft.Entrances, draft.Risers, draft.Apartments, draft.Zone, draft.OrganizationId, draft.Serviced, draft.Revision));
 
-    public Task DeleteHouseAsync(int id) => Write(() => http.DeleteAsync($"api/houses/{id}"));
+    public Task DeleteHouseAsync(int id, long revision) => Write(() => http.DeleteAsync($"api/houses/{id}?revision={revision}"));
 
     public Task SaveOrganizationAsync(Organization draft) =>
         Upsert("organizations", draft.Id, new OrganizationRequest(draft.Name, draft.Branch, draft.Address, draft.Phones,
-            draft.HeadName, draft.HeadPhone, draft.EngineerName, draft.EngineerPhone));
+            draft.HeadName, draft.HeadPhone, draft.EngineerName, draft.EngineerPhone, draft.Revision));
 
-    public Task DeleteOrganizationAsync(int id) => Write(() => http.DeleteAsync($"api/organizations/{id}"));
+    public Task DeleteOrganizationAsync(int id, long revision) => Write(() => http.DeleteAsync($"api/organizations/{id}?revision={revision}"));
 
     public Task SaveMaterialAsync(Material draft) =>
         Upsert("materials", draft.Id, new MaterialRequest(draft.Name, draft.Unit));
@@ -208,9 +332,13 @@ public sealed class ServerStore(HttpClient http) : IAversStore
     public async Task<int> AcceptTicketAsync(CreateTicketRequest request, AppUser user) =>
         (await Read<TicketDto>(() => http.PostAsJsonAsync("api/tickets", request, Json))).Number;
 
-    public async Task<WorkTicket> SaveTicketAsync(int ticketId, string fault, string mechanic, string workDone, TicketStatus status, DateOnly? doneDate) =>
+    public async Task<WorkTicket> LoadTicketAsync(int ticketId) =>
+        ToTicket(await Read<TicketDto>(() => http.GetAsync($"api/tickets/{ticketId}")));
+
+    public async Task<WorkTicket> SaveTicketAsync(int ticketId, long revision, string fault, string mechanic, string workDone, TicketStatus status, DateOnly? doneDate, TicketContactRequest? contact = null) =>
         ToTicket(await Read<TicketDto>(() => http.PutAsJsonAsync($"api/tickets/{ticketId}",
-            new UpdateTicketRequest(fault, workDone, mechanic, Status: status.ToString(), DoneDate: doneDate), Json)));
+            new UpdateTicketRequest(fault, workDone, mechanic, Status: status.ToString(), DoneDate: doneDate,
+                HouseId: contact?.HouseId, Section: contact?.Section, Apartment: contact?.Apartment, Phone: contact?.Phone, Revision: revision), Json)));
 
     public async Task<List<WorkTicket>> LoadTicketsAsync(TicketFilter f)
     {
@@ -288,6 +416,7 @@ public sealed class ServerStore(HttpClient http) : IAversStore
     private static WorkTicket ToTicket(TicketDto t) => new()
     {
         Id = t.Id,
+        Revision = t.Revision,
         Number = t.Number,
         Date = t.Date,
         Time = t.Time,
@@ -362,9 +491,9 @@ public sealed class ServerStore(HttpClient http) : IAversStore
 
     private async Task<T> Read<T>(Func<Task<HttpResponseMessage>> request)
     {
-        using var response = await Send(request);
-        await EnsureSuccess(response);
-        return (await response.Content.ReadFromJsonAsync<T>(Json))!;
+        using var response = await Send(request).ConfigureAwait(false);
+        await EnsureSuccess(response).ConfigureAwait(false);
+        return (await response.Content.ReadFromJsonAsync<T>(Json).ConfigureAwait(false))!;
     }
 
     private async Task Write(Func<Task<HttpResponseMessage>> request)
@@ -377,11 +506,11 @@ public sealed class ServerStore(HttpClient http) : IAversStore
     {
         try
         {
-            return await request();
+            return await request().ConfigureAwait(false);
         }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException)
         {
-            throw new StoreException($"Нет связи с сервером {http.BaseAddress}. Проверьте сеть или спросите администратора.");
+            throw new StoreException($"Нет связи с сервером {http.BaseAddress}. Проверьте сеть или спросите администратора.", outcomeUnknown: true);
         }
     }
 
@@ -408,10 +537,14 @@ public sealed class ServerStore(HttpClient http) : IAversStore
         }
         var message = problem?.Errors?.Values.SelectMany(x => x).FirstOrDefault()
                       ?? problem?.Detail ?? problem?.Title ?? $"Сервер ответил {(int)response.StatusCode}.";
-        throw new StoreException(message);
+        throw new StoreException(message, outcomeUnknown: response.StatusCode == HttpStatusCode.RequestTimeout || (int)response.StatusCode >= 500,
+            concurrentEdit: response.StatusCode == HttpStatusCode.Conflict && problem?.Type == "urn:avers:concurrent-edit");
     }
+
+    public Task<MobileTicketListDto> LoadMobileTicketsAsync(int houseId) =>
+        Read<MobileTicketListDto>(() => http.GetAsync($"api/mobile/houses/{houseId}/tickets"));
 
     private sealed record TokenResponse(string AccessToken);
 
-    private sealed record Problem(string? Title, string? Detail, Dictionary<string, string[]>? Errors);
+    private sealed record Problem(string? Title, string? Detail, Dictionary<string, string[]>? Errors, string? Type);
 }

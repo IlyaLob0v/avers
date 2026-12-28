@@ -20,6 +20,7 @@ id avers >/dev/null 2>&1 || useradd --system --home-dir /opt/avers-server --shel
 install -m 755 "$here/avers-password" /usr/local/bin/avers-password
 install -m 755 "$here/avers-demo-check" /usr/local/bin/avers-demo-check
 install -m 755 "$here/avers-internet" /usr/local/bin/avers-internet
+install -m 755 "$here/avers-map" /usr/local/bin/avers-map
 install -m 755 "$here/avers-backup" /usr/local/bin/avers-backup
 install -m 755 "$here/avers-restore-check" /usr/local/bin/avers-restore-check
 install -d -m 700 -o root -g root /var/backups/avers
@@ -33,7 +34,12 @@ if [ ! -f "$env_file" ]; then
     db_password=$(openssl rand -hex 24)
     su postgres -c "psql -v ON_ERROR_STOP=1 -q" <<SQL
 CREATE ROLE avers LOGIN PASSWORD '$db_password';
+SELECT lower('ОМСК Ё') = 'омск ё' AS cyrillic_ok \gset
+\if :cyrillic_ok
 CREATE DATABASE avers OWNER avers ENCODING 'UTF8' TEMPLATE template0;
+\else
+CREATE DATABASE avers OWNER avers ENCODING 'UTF8' TEMPLATE template0 LOCALE_PROVIDER icu ICU_LOCALE 'ru';
+\endif
 SQL
     install -m 640 -o root -g avers /dev/null "$env_file"
     echo "ConnectionStrings__Avers=Host=localhost;Database=avers;Username=avers;Password=$db_password" > "$env_file"
@@ -105,7 +111,9 @@ $sites {
     # Только из локальной сети: если роутер пробросил 443 для страницы механиков, из интернета сюда не попасть.
     @outside not remote_ip 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 127.0.0.0/8 ::1/128 fc00::/7
     respond @outside 403
-    reverse_proxy 127.0.0.1:5115
+    reverse_proxy 127.0.0.1:5115 {
+        header_up -X-Avers-Internet
+    }
 }
 CADDY
 systemctl enable caddy

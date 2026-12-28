@@ -28,12 +28,31 @@ public static class ApartmentEndpoints
             errors["contractTerminated"] = ["Договор не может быть расторгнут раньше, чем заключён."];
         if (request.Benefit is { } benefit && !Subscriber.Benefits.Contains(benefit))
             errors["benefit"] = [$"Льгота — одна из: {string.Join(", ", Subscriber.Benefits)}."];
+        var legal = request.LegalEntity;
+        if (legal is not null && Subscriber.RequisitesError(legal.Inn ?? "", legal.Kpp ?? "", legal.Ogrn ?? "") is { } requisites)
+            errors["legalEntity"] = [requisites];
+        if (legal is { Address.Length: > 250 } or { Director.Length: > 250 })
+            errors["legalEntityText"] = ["Юридический адрес и руководитель — не длиннее 250 символов."];
         if (errors.Count > 0)
             return TypedResults.ValidationProblem(errors);
 
         var s = await db.Subscribers.FirstOrDefaultAsync(x => x.Id == id, ct);
         if (s is null)
             return TypedResults.NotFound();
+
+        var identity = request.Identity is { } details ? new Subscriber
+        {
+            LastName = details.LastName ?? "",
+            FirstName = details.FirstName ?? "",
+            Patronymic = details.Patronymic ?? "",
+            Phone = details.Phone ?? "",
+            Account = details.Account ?? "",
+            PzhreuIndex = details.PzhreuIndex ?? "",
+            PzhreuAccount = details.PzhreuAccount ?? "",
+            OekAccount = details.OekAccount ?? ""
+        } : null;
+        if (identity is not null && SubscriberIdentityEdits.Error(db, id, identity) is { } identityError)
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["identity"] = [identityError] });
 
         var draft = new Subscriber
         {
@@ -42,9 +61,22 @@ public static class ApartmentEndpoints
             ContractTerminated = request.ContractTerminated,
             ContractHolder = request.ContractHolder ?? "",
             Notes = request.Notes ?? "",
-            Benefit = request.Benefit ?? Subscriber.NoBenefit
+            Benefit = request.Benefit ?? Subscriber.NoBenefit,
+            IsLegalEntity = legal is not null,
+            Inn = legal?.Inn ?? "",
+            Kpp = legal?.Kpp ?? "",
+            Ogrn = legal?.Ogrn ?? "",
+            LegalAddress = legal?.Address ?? "",
+            Director = legal?.Director ?? ""
         };
-        SubscriberContracts.Save(db, s, draft, time.Today(), ChangeLog.Who(db, user.AppUserId()), time.GetUtcNow());
+        try
+        {
+            SubscriberContracts.Save(db, s, draft, time.Today(), ChangeLog.Who(db, user.AppUserId()), time.GetUtcNow(), identity, request.CardRevision);
+        }
+        catch (DbUpdateException e) when (SubscriberIdentityEdits.IsAccountConflict(e))
+        {
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["account"] = ["Лицевой счёт уже есть у другого абонента. Обновите карточку."] });
+        }
         return TypedResults.NoContent();
     }
 
@@ -54,6 +86,7 @@ public static class ApartmentEndpoints
         var error = CourtCases.Save(db, id, new CourtCase
         {
             Id = caseId,
+            Revision = r.Revision,
             OrderNumber = r.OrderNumber ?? "",
             OrderDate = r.OrderDate,
             Court = r.Court ?? "",

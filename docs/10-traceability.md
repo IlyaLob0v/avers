@@ -1,6 +1,10 @@
 # 10. Трассировка требований
 
-Статус: сверено с кодом ветки `docs/architecture-review` (последний коммит 7e59591), 06.11.2026.
+Совместная правка карточки проверяется в `SubscriberCardConcurrencyTests` на сервере и настольном клиенте.
+Поиск и страницы мобильного реестра проверяются в `MobileHouseDirectoryTests` и `tests/map-search.test.cjs`.
+Сведения об обновлении адресов проверяются в `MapTests` и `tests/test_map_building_addresses.py`.
+
+Исходная проверка от 06.11.2026 относится к `7e59591`. Изменения от 21.12.2026 и границы повторной проверки перечислены в [журнале аудита](13-application-audit.md).
 Для каждого требования из [02-requirements.md](02-requirements.md) указано, где оно сделано и каким тестом проверено.
 
 Как ставился статус:
@@ -14,13 +18,58 @@
 Сокращения путей: `Desktop/` = `src/Avers.Desktop/`, `Server/` = `src/Avers.Server/`, `Data/` = `src/Avers.Data/`,
 `Domain/` = `src/Avers.Domain/`; тесты — `класс.метод` из проектов `tests/Avers.*.Tests`.
 
+## Полнота рабочих сценариев
+
+`SubscriberWorkflowCompletionTests` и `SubscriberIdentityTests` проверяют исправление ФИО, контактов
+и счетов, журналирование, уникальность лицевого счёта, права, явный период и реквизиты оплаты,
+защиту новой квартиры и выбор из найденных договоров. Расчёт частичных оплат и авансов не изменён.
+
+`PhonebookDraftTests` проверяет отдельные черновики справочников, защиту переходов и сохранность
+другого редактора после сохранения одной записи. `TicketContactTests` и `TicketAddressTests` проверяют
+исправление адреса и телефона принятой заявки, повторную привязку абонента, валидацию и права.
+
+`MobileIntercomTicketTests` и `ReaderTests` проверяют объединение обычных и домофонных заявок
+в безопасном списке работ; отсутствие выдуманного срока домофонной заявки проверяется в `tests/map-search.test.cjs`.
+
+`CourtCaseWorkflowTests`, `CourtCaseHistoryTests` и `CourtCasesTests` проверяют защиту черновика,
+доступ к прошлым делам и делам после погашения долга, выбранное дело при печати и отказ устаревшему
+сохранению. Проверка версии дела следует [ADR-0011](adr/0011-concurrent-edits.md).
+
 ## Дом и техника
+
+Самостоятельный вход в настольные «Дома» через реестр, фильтр адресов, открытие связанного дома
+и восстановление карточки при возврате проверяются в `WorkflowNavigationTests`.
+Очищение прежнего абонента и запрет ошибочной оплаты после неудачного поиска проверяются в
+`ServerModeTests.Find_UnsuccessfulSearch_ClearsSubscriberAndPreventsPayment` на настоящем сервере с временной базой.
+Порядок экранов и группировка разделов описаны в [ADR-0020](adr/0020-entity-navigation.md).
+Пустой вход, кассовая форма в узком окне и доступность оплаты по ролям — `WorkflowEntryTests`;
+сохранение, отмена правок и невнесённой суммы — `EditGuardTests`; задержанные ответы после смены
+пользователя — `WorkflowNetworkTests` и `ServerModeTests.Find_LateReply_DoesNotRestoreDiscardedSearch`.
+
+Раздел «Дома Аверса» проверяется в `tests/map-search.test.cjs` на настоящем скрипте страницы:
+список сразу виден, фильтр и его очистка работают, выдача не ограничена 30 домами,
+запоздалый ответ после выхода не возвращает данные прошлого сеанса.
+
+Доступность карты с рабочего стола и видимая версия проверяются в `ShellTests.Desktop_MapShortcutAndVersion`,
+ссылка выбранного дома с номером выпуска — в `ServerModeTests.Map_OpensServerPageOnSelectedHouse`,
+перепроверка страницы после обновления — в `MapTests.MapApplication_RevalidatesAfterUpdate`.
+
+Поиск по городскому адресному слою и выбор здания на карте проверяются в `tests/map-search.test.cjs`:
+независимость от наличия дома в Аверсе, варианты адреса, переход к координатам, дубли, асинхронная загрузка
+и отсутствие плашки источника в карточке. Данные без адреса не подменяются предположением.
+
+Загрузка исторических данных описана в [ADR-0018](adr/0018-historical-data-loading.md):
+`HouseSubscribersTests.Load_ReadsHistoryOnlyForSelectedAccount`, `DebtsTests.Load_IsBoundedAndPreservesTotalCount`,
+`DebtsTests.FiltersAndHouseTotals_KeepCreditAndCurrentMonthRules`, `SubscriberTests.JackHistory_IsPagedAndPreservesOriginalAmounts`,
+`OekImportTests.DuplicateOekAccount_IsReportedInsteadOfPayingAnArbitrarySubscriber`,
+`JackTransferTests.Check_FailsWhenAccrualsAreSwappedWithUnchangedMonthlyAndAccountTotals`.
+Проверка бухгалтерского допуска — `db/migration/reconcile/test/run-tests.sh`; проверка большого искусственного набора — `tools/Avers.DataProbe`.
 
 | ID | Пр. | Статус | Где в коде | Чем проверено | Примечание |
 |---|---|---|---|---|---|
 | REQ-ENG-01 | M | Сделано | `Desktop/Views/AntenInfoView.axaml`, `AbonView.axaml` (Эт., Под.); `MainViewModel.HouseStats`; правка — `Data/Phonebook.cs`, `Server/Desktop/PhonebookEndpoints.cs`; телефон — `Server/wwwroot/m/index.html` | `PhonebookTests.EditHouse_IsLogged_AndDuplicateNumberRejected` (сервер) — правка; показ отдельным тестом не проверяется | Число антенн не показывается, как и просили |
 | REQ-ENG-02 | M | Сделано | `Domain/Organization.cs` (адрес, телефоны, руководитель, инженер, филиал), `Domain/ServiceOrganizations.cs`; справочник — `Desktop/Views/PhonebookView.axaml`, `Server/Desktop/PhonebookEndpoints.cs` | `ApartmentTests.ServiceOrganization_Title`, `PhonebookTests.Organization_AddEditDelete_NotWhileServesHouses` (сервер), `PhonebookTests.Engineer_AddsOrganization_AndPicksItForHouse` (Desktop) | Название в программе — «обслуживающая организация» |
-| REQ-ENG-03 | M | Сделано | `Desktop/Views/AntenView.axaml` (паспорт дома), `Data/HousePassport.cs`, `PUT /api/houses/{id}/passport` в `Server/Desktop/DesktopEndpoints.cs` | `SharedOperationsTests.SaveHousePassport_TrimsFields_AndReportsMissingHouse`, `DesktopTests.Passport_SavedByChiefEngineerOnly` | Техника — текстовые поля (антенны, воздушные линии, усилители, блоки питания, ключ, прочее). Защиты от одновременной правки нет — ADR-0011 |
+| REQ-ENG-03 | M | Сделано | `Desktop/Views/AntenView.axaml` (паспорт дома), `Data/HousePassport.cs`, `PUT /api/houses/{id}/passport` в `Server/Desktop/DesktopEndpoints.cs` | `SharedOperationsTests.SaveHousePassport_TrimsFields_AndReportsMissingHouse`, `DesktopTests.Passport_SavedByChiefEngineerOnly`, `AuditRegressionTests.Passport_RejectsStaleDraft_InsteadOfOverwritingColleague` | Текстовые поля техники; версии паспорта и организации защищают от одновременной правки (ADR-0019) |
 | REQ-ENG-04 | M | Частично (ждёт Q-24) | `Desktop/Views/SchemeView.axaml`, `SchemeViewModel.cs`, `Data/SchemeFiles.cs`, `Server/Desktop/SchemeEndpoints.cs` | `SchemeTests` (сервер и Desktop): загрузка, замена, переименование, удаление, «не картинка» отклоняется | Только JPG/PNG (ADR-0009); SVG и XLS/XLSX нет |
 | REQ-ENG-05 | M | Сделано | `House.LastPpr`; отметка ППР «вып.» сдвигает дату — `Data/PprPlan.cs`; показ — `AntenView`, `DispView` (`LastPprText`) | `PprTests.MarkDone_MovesLastPprOfTheHouse`, `ShellTests.Ppr_ClickOnMonthMarksItAndCountsPercent` | |
 | REQ-ENG-06 | M | Сделано | `House.OpenFault*`; предупреждение `MainViewModel.FaultBanner` в `DispView.axaml` (приём заявки), `AbonView`, `SubscriberView`, `AntenView` | `SharedOperationsTests.SaveHousePassport_OpenFault_SetAndCleared`, `DesktopTests.Passport_SavesOpenFaultAndOrganization`, `ShellTests.Passport_EngineerSetsAndClearsOpenFault`, `ShellTests.Fault_PlannedFixInPast_MarkedOverdue` | Просроченный план устранения выделяется красным |
@@ -54,8 +103,9 @@
 
 | ID | Пр. | Статус | Где в коде | Чем проверено | Примечание |
 |---|---|---|---|---|---|
-| REQ-MECH-01 | M | Сделано | `Server/Mobile/MobileEndpoints.cs`, `Server/wwwroot/m/index.html`, `Contracts/Mobile.cs`; наружу — `deploy/server/avers-internet` (Caddy) | `MobileTests.Mechanic_FindsHouseByStreetAndNumber`, `MobileTests.Mechanic_SeesHomeownerTechnicsAndSchemes`, `MobileTests.Lawyer_HasNoAccess`, `AuthTests.InternetLogin_OnlyReader` | Кто ещё входит из интернета — Q-07 |
+| REQ-MECH-01 | M | Сделано | `Server/Mobile/MobileEndpoints.cs`, `Server/wwwroot/m/index.html`, `Contracts/Mobile.cs`; наружу — `deploy/server/avers-internet` (Caddy) | `MobileTests.Mechanic_FindsHouseByStreetAndNumber`, `MobileTests.Mechanic_SeesHomeownerTechnicsAndSchemes`, `MobileTests.Lawyer_HasNoAccess`, `AuthTests.InternetLogin_OnlyReader`, `MobileTicketTests.*`, `ReaderTicketTests.*` | Кто ещё входит из интернета — Q-07 |
 | REQ-MECH-02 | M | Сделано | Права — `RoleCatalog` (Читатель только смотрит); водяной знак на сервере — `Server/Desktop/SchemeWatermark.cs`, `SchemeEndpoints.Screen`; холст вместо ссылки — `Server/wwwroot/m/index.html` | `RoleCatalogTests.Reader_CannotEditAnything`, `SchemeTests.Reader_CannotEditSchemes` (Desktop); `SchemeTests` (Server): исходник не отдаётся роли «только на экране» и телефону | Знак рисует сервер, исходный файл получает только роль с правом просмотра схем |
+| REQ-MAP-01 | S | Сделано | Карта — `Server/wwwroot/m/map/map.js`, файл карты и точки домов — `Server/Mobile/MapEndpoints.cs`, точки по адресам OSM — `Data/HouseLocations.cs`, `avers-map`; кнопка «Карта» — `Desktop/ViewModels/MainViewModel.cs` | `HouseLocationsTests.*`, `MapTests.*` (Server), `ServerModeTests.Map_OpensServerPageOnSelectedHouse`, `ShellTests.Map_*` | ADR-0017. Справочника организаций нет |
 
 ## Юристы
 
@@ -67,7 +117,7 @@
 | REQ-LAW-04 | M | Сделано | `LegalViewModel.FilterDebtors`, `ExportDebtors`, `GET /api/debts` | `ShellTests.Debtors_ExportToExcel`, `ShellTests.Debtors_FilterBySumMonthsAddressAndCase_ExportsSelection` | Отбор: долг от, неоплачено от, слова адреса, есть ли судебный приказ. Отчёт и претензии — по отобранным |
 | REQ-LAW-05 | S | Сделано | `Domain/LegalDeadline.cs`, `Domain/WorkCalendar.cs`, `LegalViewModel.LegalRemaining` | `LegalDeadlineTests.*`, `ShellTests.LegalCalculator_ShowsDaysLeft` | Учитывает выходные, праздники и рабочие субботы; срок исковой давности |
 | REQ-LAW-06 | S | Сделано | `LegalViewModel.PrintAllClaims` (от `Billing.ClaimUnpaidMonths` = 3 мес.), `Desktop/Printing/ClaimNotice.cs`, `WordForms.cs` | `ShellTests.Legal_PrintAllClaims_OneWordFileForDebtorsNotInCourt`, `ShellTests.Claim_FollowsLawyersSampleForSelectedDebtor` | Уведомления открываются в Word |
-| REQ-LAW-07 | S | Частично | `LegalViewModel.ExportCourtPackage`, `PdfForms.CourtPackage`; сканы — `Data/SubscriberDocuments.cs`, `Server/Desktop/DocumentEndpoints.cs` | `ShellTests.Claim_OpensNoticeInWordAndCourtPackageAsPdf`, `DocumentTests.*` | В пакете справка о долге и история платежей. Копии договора в пакете нет — скан хранится отдельно |
+| REQ-LAW-07 | S | Сделано | `LegalViewModel.ExportCourtPackage`, `LegalPackageArchive`, `PdfForms.CourtPackage`; договорные сканы — `ContractDocumentEndpoints` | `LegalPackageTests.*`, `ContractDocumentTests.*`, `ContractScanScreenTests.*` | ZIP: расчётный PDF, договорные сканы и перечень состава. Для юрлица — реквизиты и расчётный комплект; утверждённые юридические формы организаций пока отсутствуют |
 
 ## Бухгалтерия
 
@@ -89,8 +139,8 @@
 | REQ-CALC-03 | Сделано (временно, Q-26) | `Billing.cs:27-28`, `Penalty.cs:16-20` | `BillingTests.UnpaidMonths_CountsMonthsWithoutAmount`, `PenaltyTests.Calculate_MatchesLawyersSheet` | |
 | REQ-CALC-04 | Сделано (временно, Q-25) | `Billing.cs:30-31` | `BillingTests.IsOldPayer_TrueWhenNeverPaid` | |
 | REQ-CALC-05 | Сделано (временно, Q-25) | `Penalty.cs:9`, `:14-24`, `:27-28` | `PenaltyTests.*`, `ShellTests.Claim_PrintsPenaltyOnChosenDate` | |
-| REQ-CALC-06 | Сделано | `Data/OekImport.cs:60` | нет теста | В тестах есть строки без даты, но дата 1 числа не проверяется |
-| REQ-CALC-07 | Ждёт ответа Q-20 | — (сейчас `Billing.cs:24-25`, `Math.Max(0, …)`) | `BillingTests.Debt_IsZeroWhenOverpaid` закрепляет старое поведение | Сальдо со знаком и показа переплаты в карточке нет. ADR-0010 |
+| REQ-CALC-06 | Сделано | `Data/OekImport.cs` | `OekImportTests.MissingDate_DoesNotInventPaymentOrBindAccount` | Положительная оплата без даты остаётся на проверке |
+| REQ-CALC-07 | Показано в карточке | `Domain/Billing.cs`, `MainViewModel.cs` | `AppearanceTests.Abon_OverpaymentIsVisibleWithoutCreatingNegativeDebt` | Сальдо со знаком, долг не ниже нуля. Автоматический зачёт не включён |
 | REQ-CALC-08 | Ждёт ответа Q-19 | — (сейчас отказ, `Payments.cs:25-26`) | `PaymentTests.Record_SameMonthTwice_Returns409` закрепляет старое поведение | ADR-0010: второй платёж — с подтверждением в запросе |
 
 ## Нефункциональные требования
@@ -98,7 +148,7 @@
 | ID | Статус | Где в коде | Чем проверено | Примечание |
 |---|---|---|---|---|
 | NFR-01 | Сделано | `src/Avers.Desktop` (сборки win-x64 и linux-x64 в CI), `deploy/xrdp/`, запасной вариант `deploy/rds/` | нет теста (CI собирает и пробно запускает программу) | ADR-0008 |
-| NFR-02 | Сделано | `Server/Auth/Permissions.cs`, `Auth/FreshUser.cs`, `Domain/RoleCatalog.cs`; журнал — `Data/ChangeLog.cs`, `Desktop/Views/ChangeLogView.axaml` | `AuthTests.*`, `RoleCatalogTests.*`, `ChangeLogTests.*`, `UserTests.DisableAndRoleChange_ApplyToOpenSession` | Одновременная правка без защиты — ADR-0011 |
+| NFR-02 | Сделано | `Server/Auth/Permissions.cs`, `Auth/FreshUser.cs`, `Domain/RoleCatalog.cs`; журнал — `Data/ChangeLog.cs`, `Desktop/Views/ChangeLogView.axaml` | `AuthTests.*`, `RoleCatalogTests.*`, `ChangeLogTests.*`, `UserTests.DisableAndRoleChange_ApplyToOpenSession`, `AuditRegressionTests.LawyerSnapshot_HasAddressesWithoutTechnicalData` | Снимок ограничен правами роли. Паспорт, организация и оплата защищены от конфликтов (ADR-0019); остальные карточки — ADR-0011 |
 | NFR-03 | Частично | Экраны повторяют старые модули (`AppModule`), плотные таблицы, раскладка 1366 | `AppearanceTests.*`, `ShellTests.EveryModule_OpensForEveryRole`; горячие клавиши — нет теста | Горячих клавиш почти нет (`ContractView`, `PrDublView`); список нужных клавиш не собран |
 | NFR-04 | Частично | Выгрузка JACK — `db/legacy/`, сверка — `db/migration/reconcile/`, соответствие полей — `db/migration/mapping.md`, стенд — `db/stand/` | `db/migration/reconcile/test/run-tests.sh` | Загрузки данных JACK в базу Аверса нет; выгрузки схемы нет (Q-09, Q-28). Платежи `ABN_PAY` ложатся только на модель ADR-0010 |
 | NFR-05 | Не начато | — | нет теста | Ночная сверка со старым Аверсом — этап 6 |
@@ -137,6 +187,7 @@ REQ-ENG-01 (показ этажности и подъездов — провер
 | REQ-LAW-08 | Судебное дело должника: номер приказа, дата, суд, сумма, госпошлина, кому и когда направлен исполнительный лист, поступления, примечание; видно в списке должников | `Domain/CourtCase.cs`, `Data/CourtCases.cs`, `ClaimView.axaml` | `CourtCasesTests.*`, `ShellTests.CourtCase_LawyerAddsCase_ShownInDebtors` | Q-04: замена «Дела Аверс.xls» | Юристы |
 | REQ-LAW-09 | Заявление о выдаче судебного приказа и заявление в ФССП — в Word по данным должника и дела | `Desktop/Printing/CourtOrderApplication.cs`, `EnforcementApplication.cs` | `ShellTests.Claim_OpensCourtOrderApplicationInWord`, `ShellTests.Claim_OpensEnforcementApplicationWithCourtCase` | Образцы юристов | Юристы |
 | REQ-LAW-10 | Сканы документов должника (договор и др.): загрузить, открыть, удалить; просмотр пишется в журнал доступа | `Data/SubscriberDocuments.cs`, `Server/Desktop/DocumentEndpoints.cs`, `LegalViewModel` | `DocumentTests.*`, `ShellTests.Claim_LawyerAddsOpensAndDeletesScan` | — | Юристы |
+| REQ-LAW-11 | Клиент — физлицо или юрлицо (контрагент); у юрлица ИНН, КПП, ОГРН, юридический адрес, руководитель; отбор должников по типу клиента | `Subscriber.IsLegalEntity`, `Subscriber.RequisitesError`, `Data/SubscriberContracts.cs`, `SubscriberView.axaml`, `LegalViewModel.ClientFilter`, `db/migration/transfer/transfer.sql` | `LegalEntityTests.*`, `SubscriberContractsTests.LegalEntity_RequisitesSaved_AndClearedWhenBackToPerson`, `ApartmentCardTests.UpdateContract_LegalEntity_SavedAndValidated`, `ContractTests.LegalEntity_MarkedInCard_FiltersDebtors`, `JackTransferTests.Subscribers_KeepJackFields` | Просьба юристов (10.11.2026); нужно и для REQ-ACC-01/04 | Юристы |
 | REQ-ADS-19 | Отмена ошибочной оплаты — администратор и начальник АДС; месяц снова неоплачен, в журнале старые значения | `Data/PaymentCancellation.cs`, `DELETE /api/subscribers/{id}/payments/{paymentId}` | `PaymentCancellationTests.*`, `ApartmentCardTests.CancelPayment_OnlyAdminAndAdsHead_MonthBecomesUnpaid`, `ShellTests.CancelPayment_SelectedPaidMonthBecomesUnpaid` | — (по ADR-0010 меняется на пометку) | Начальник АДС |
 | REQ-ADS-20 | Новая квартира (абонент): начисления от месяца договора до декабря, дубль л/с отклоняется | `Data/Apartments.cs`, `POST /api/subscribers` | `ApartmentsTests.*`, `ApartmentCardTests.AddApartment_CreatesSubscriber_LawyerIsForbidden`, `ContractTests.NewApartment_*` | — | Начальник АДС |
 | REQ-ADS-21 | Расторжение договора: неоплаченные месяцы после него снимаются; новый договор возвращает начисления | `Data/SubscriberContracts.cs` | `SubscriberContractsTests.*`, `ApartmentCardTests.UpdateContract_Termination_StopsAccrualsAfterItsMonth`, `ContractTests.Terminate_ThenNewContract` | Q-18 (месяц расторжения) | Бухгалтерия, юристы |
@@ -156,11 +207,8 @@ REQ-ENG-01 (показ этажности и подъездов — провер
 
 Найдены при сверке; документы, кроме этого файла, не правились.
 
-1. **Роль «Бухгалтерия».** В `02-requirements.md` (роли) и Q-21 написано, что роль заведена и итоги для 1С видят только
-   бухгалтерия, администратор и начальник АДС. В коде роли нет (`Domain/Enums.cs`, `RoleCatalog`), а `GET /api/reports/accounting`
-   был закрыт только политикой `SubscribersView`. **Исправлено:** до ответа на Q-21 итоги для 1С видят администратор и начальник АДС
-   (политика `reports.accounting`), роли бухгалтерии в коде по-прежнему нет.
-2. **Переплата в карточке.** REQ-CALC-07 и Q-20: «переплата показывается в карточке». В коде её нет — долг `Math.Max(0, …)`.
+1. **Права бухгалтерии.** Бухгалтер и главбух имеют доступ к отдельной сверке в `/api/finance`. Старый отчёт `GET /api/reports/accounting` доступен администратору и начальнику АДС. Вопрос о расширении прав на старый отчёт остаётся открытым.
+2. **Переплата в карточке.** Сальдо и признак задолженности разделены. Правила распределения аванса остаются на согласовании.
 3. **Номера вопросов в ADR-0010.** В «Контексте» и «Решении» 0 ₽ отнесён к Q-20, а оплата ОЭК за оплаченный месяц — к Q-26;
    в `07-open-questions.md` наоборот (Q-26 — 0 ₽, Q-20 — переплата и ОЭК).
 4. **Водяной знак.** `03-architecture.md`: «Телефону схема отдаётся с водяным знаком». **Исправлено:** знак рисует сервер, API телефона отдаёт картинку только со знаком.

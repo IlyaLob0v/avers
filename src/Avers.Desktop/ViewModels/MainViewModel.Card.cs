@@ -20,6 +20,7 @@ public sealed partial class MainViewModel
 {
     internal static readonly CultureInfo Ru = CultureInfo.GetCultureInfo("ru-RU");
     private int? _cardBoundId;
+    private Subscriber? _cardEditorSource;
     /// <summary>Заявки квартиры выбранного абонента (свои и по адресу), новые сверху.</summary>
     private List<WorkTicket> _apartmentTickets = [];
     private int? _apartmentTicketsOf;
@@ -40,13 +41,20 @@ public sealed partial class MainViewModel
     [ObservableProperty] private string _paymentAmount = "";
 
     /// <summary>Оплата, которую ждут подтвердить повторным нажатием: квартира и сумма.</summary>
-    private (int SubscriberId, decimal Amount)? _paymentToConfirm;
+    private (int SubscriberId, RecordPaymentRequest Request)? _paymentToConfirm;
+    private readonly Dictionary<(int UserId, int SubscriberId), RecordPaymentRequest> _paymentsAwaitingConfirmation = new();
     [ObservableProperty] private string _editContractNumber = "";
     [ObservableProperty] private string _editContractDate = "";
     [ObservableProperty] private string _editContractTerminated = "";
     [ObservableProperty] private string _editContractHolder = "";
     [ObservableProperty] private string _editNotes = "";
     [ObservableProperty] private string _editBenefit = Subscriber.NoBenefit;
+    [ObservableProperty] private bool _editIsLegalEntity;
+    [ObservableProperty] private string _editInn = "";
+    [ObservableProperty] private string _editKpp = "";
+    [ObservableProperty] private string _editOgrn = "";
+    [ObservableProperty] private string _editLegalAddress = "";
+    [ObservableProperty] private string _editDirector = "";
 
     public IReadOnlyList<string> Benefits => Subscriber.Benefits;
 
@@ -104,10 +112,15 @@ public sealed partial class MainViewModel
         $"Жёлтым подсвечивается, если без оплаты {PaymentAge.MonthsText(PaymentWarningMonths)} и больше " +
         "(если оплат не было — считается от даты договора).";
 
-    public bool CanEditCard => User is { } u && (u.CanEditAccount || u.Role is UserRole.Administrator or UserRole.AdsHead);
+    public bool CanEditCard => User is { } u && RoleCatalog.CanEditAccount(u.Role, u.CanEditAccount);
     public bool CanEditSettings => User?.Role is UserRole.Administrator or UserRole.AdsHead;
 
-    partial void OnCardPaymentYearChanged(int? value) => RebuildCardPayments();
+    partial void OnCardPaymentYearChanged(int? value)
+    {
+        RebuildCardPayments();
+        RebuildPayments();
+        OnPropertyChanged(nameof(PaymentsCaption));
+    }
     partial void OnCardTicketYearChanged(YearOption? value) => RebuildApartmentTickets();
     public string PaymentConfirmHint => $"Пусто — по тарифу. От {Money(PaymentConfirmFrom)} оплату надо подтвердить.";
 
@@ -131,7 +144,9 @@ public sealed partial class MainViewModel
         if (_cardBoundId != SelectedSubscriber?.Id)
         {
             _cardBoundId = SelectedSubscriber?.Id;
+            _cardEditorSource = SelectedSubscriber;
             BindCardEditors();
+            ResetPaymentDetails();
 
             CardPaymentYears.Clear();
             foreach (var y in SelectedSubscriber?.Payments.Select(p => p.Year).Distinct().OrderDescending() ?? Enumerable.Empty<int>())
@@ -161,21 +176,37 @@ public sealed partial class MainViewModel
 
     private void BindCardEditors()
     {
-        var s = SelectedSubscriber;
+        CardConflictNotice = "";
+        BindSubscriberIdentityEditors();
+        var s = _cardEditorSource;
         EditContractNumber = s?.ContractNumber ?? "";
         EditContractDate = s?.ContractDate?.ToString("dd.MM.yyyy") ?? "";
         EditContractTerminated = s?.ContractTerminated?.ToString("dd.MM.yyyy") ?? "";
         EditContractHolder = s?.ContractHolder ?? "";
         EditNotes = s?.Notes ?? "";
         EditBenefit = s?.Benefit ?? Subscriber.NoBenefit;
+        EditIsLegalEntity = s?.IsLegalEntity ?? false;
+        EditInn = s?.Inn ?? "";
+        EditKpp = s?.Kpp ?? "";
+        EditOgrn = s?.Ogrn ?? "";
+        EditLegalAddress = s?.LegalAddress ?? "";
+        EditDirector = s?.Director ?? "";
+        _cardEditBaseline = CaptureCardEdits();
     }
 
     private void RebuildCardPayments()
     {
+        var selected = SelectedCardPayment?.Payment;
         CardPayments.Clear();
-        if (SelectedSubscriber is null || CardPaymentYear is null) return;
+        if (SelectedSubscriber is null || CardPaymentYear is null)
+        {
+            SelectedCardPayment = null;
+            return;
+        }
         foreach (var p in SelectedSubscriber.Payments.Where(p => p.Year == CardPaymentYear).OrderBy(p => p.Month))
             CardPayments.Add(new CardPaymentRow(p, MonthName(p.Month)));
+        SelectedCardPayment = CardPayments.FirstOrDefault(r => selected is not null && r.Payment.Year == selected.Year && r.Payment.Month == selected.Month)
+            ?? CardPayments.FirstOrDefault(r => r.Payment.Amount is null) ?? CardPayments.FirstOrDefault();
     }
 
     /// <summary>
@@ -253,36 +284,71 @@ public sealed partial class MainViewModel
     private void PrintContract()
     {
         if (SelectedSubscriber is not { } s) return;
+        if (s.IsLegalEntity)
+        {
+            Status = "Для юрлиц согласованного шаблона договора пока нет. Гражданский бланк не применяется; прикрепите скан подписанного договора.";
+            return;
+        }
         OpenWord(PrintPath("договор", s.Account, ".docx"), $"договор {s.FullName}", path => WordForms.Contract(ContractForm.Text(s), path));
     }
 
     [RelayCommand]
     private async Task SaveCard()
     {
-        if (SelectedSubscriber is null) return;
+        await SaveCardEdits();
+    }
+
+    private async Task<bool> SaveCardEdits()
+    {
+        if (SelectedSubscriber is null) return false;
         if (!CanEditCard)
         {
             Status = "Нет права править договор и примечание (нужно право правки лицевого счёта).";
-            return;
+            return false;
         }
         if (!TryParseDate(EditContractDate, out var signed) || !TryParseDate(EditContractTerminated, out var ended))
         {
             Status = "Дата договора — в виде дд.мм.гггг или пусто.";
-            return;
+            return false;
         }
         if (signed is not null && ended is not null && ended < signed)
         {
             Status = "Договор не может быть расторгнут раньше, чем заключён.";
-            return;
+            return false;
+        }
+        if (EditIsLegalEntity && Subscriber.RequisitesError(EditInn, EditKpp, EditOgrn) is { } requisites)
+        {
+            Status = requisites;
+            return false;
         }
 
         var s = SelectedSubscriber;
-        await Save(async () =>
+        var user = User;
+        var legal = EditIsLegalEntity
+            ? new LegalEntityRequest(EditInn.Trim(), EditKpp.Trim(), EditOgrn.Trim(), EditLegalAddress.Trim(), EditDirector.Trim())
+            : null;
+        return await TrySave(async () =>
         {
-            await _store.SaveContractAsync(s.Id, new UpdateContractRequest(
-                EditContractNumber.Trim(), signed, ended, EditContractHolder.Trim(), EditNotes.Trim(), EditBenefit));
+            try
+            {
+                await _store.SaveContractAsync(s.Id, new UpdateContractRequest(
+                    EditContractNumber.Trim(), signed, ended, EditContractHolder.Trim(), EditNotes.Trim(), EditBenefit, legal,
+                    HasSubscriberIdentityEdits ? CaptureSubscriberIdentity() : null, _cardEditorSource!.CardRevision));
+            }
+            catch (StoreException e) when (e.ConcurrentEdit)
+            {
+                var records = await _store.LoadHouseAsync(HouseOf(s), s.Id);
+                if (User != user || SelectedSubscriber?.Id != s.Id) throw;
+                var current = records.FirstOrDefault(x => x.Id == s.Id) ?? throw new StoreException("Абонент больше недоступен.");
+                ReconcileCardDraft(current);
+                throw new StoreException(CardConflictNotice);
+            }
+            if (User != user) return;
+            _subscriberIdentityBaseline = CaptureSubscriberIdentity();
+            _cardEditBaseline = CaptureCardEdits();
             _cardBoundId = null;
             await ReloadAsync();
+            if (User != user) return;
             Status = $"Карточка {s.LastName}, кв. {s.Apartment}, сохранена.";
         });
     }
@@ -292,6 +358,7 @@ public sealed partial class MainViewModel
     private async Task CancelPayment()
     {
         if (!CanEditSettings || SelectedSubscriber is not { } s) return;
+        if (!TryLeaveEdits(CancelPayment)) return;
         if (SelectedCardPayment?.Payment is not { Amount: not null } p)
         {
             Status = "Выберите в таблице оплаченный месяц.";
@@ -299,7 +366,7 @@ public sealed partial class MainViewModel
         }
         await Save(async () =>
         {
-            await _store.CancelPaymentAsync(s.Id, p.Id);
+            await _store.CancelPaymentAsync(s.Id, p.Id, p.Revision);
             await ReloadAsync();
             Status = $"Оплата за {MonthName(p.Month)} {p.Year} отменена.";
         });
@@ -359,6 +426,7 @@ public sealed partial class MainViewModel
     private async Task ChangeTariff()
     {
         if (!CanEditSettings || SelectedSubscriber is not { } s) return;
+        if (!TryLeaveEdits(ChangeTariff)) return;
         if (!DateOnly.TryParseExact("01." + TariffFrom.Trim(), ["dd.MM.yyyy", "dd.M.yyyy"], Ru, DateTimeStyles.None, out var from))
         {
             Status = "Месяц, с которого действует тариф, — в виде мм.гггг.";

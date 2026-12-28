@@ -41,19 +41,28 @@ public static class ChangeLog
             .ToList();
 
     /// <summary>Поля заявки АДС, которые попадают в журнал при правке.</summary>
-    public static (string Fault, string Mechanic, string WorkDone, string Risers, TicketKind Kind, TicketStatus Status) TicketState(WorkTicket t) =>
-        (t.Fault, t.Mechanic, t.WorkDone, t.RisersNote, t.Kind, t.Status);
+    public sealed record TicketSnapshot(string Fault, string Mechanic, string WorkDone, string Risers, TicketKind Kind,
+        TicketStatus Status, int HouseId, string Section, string Apartment, string Phone, int? SubscriberId, DateOnly? DoneDate);
+
+    public static TicketSnapshot TicketState(WorkTicket t) =>
+        new(t.Fault, t.Mechanic, t.WorkDone, t.RisersNote, t.Kind, t.Status, t.HouseId, t.Section, t.Apartment, t.Phone, t.SubscriberId, t.DoneDate);
 
     /// <summary>Правка заявки АДС: что поменялось по сравнению с <paramref name="before"/>. Приём заявки виден в ней самой (кто и когда принял).</summary>
     public static void TicketEdit(AversDbContext db, DateTimeOffset at, string who, WorkTicket t,
-        (string Fault, string Mechanic, string WorkDone, string Risers, TicketKind Kind, TicketStatus Status) before) =>
+        TicketSnapshot before) =>
         Add(db, at, who, "Заявка АДС", $"№ {t.Number}", Diff(
             ("Неисправность", before.Fault, t.Fault),
             ("Радиомеханик", before.Mechanic, t.Mechanic),
             ("Что сделано", before.WorkDone, t.WorkDone),
             ("Стояки", before.Risers, t.RisersNote),
             ("Вид", Billing.KindTitle(before.Kind), Billing.KindTitle(t.Kind)),
-            ("Выполнена", Billing.StatusTitle(before.Status), Billing.StatusTitle(t.Status))));
+            ("Выполнена", Billing.StatusTitle(before.Status), Billing.StatusTitle(t.Status)),
+            ("Дата выполнения", before.DoneDate, t.DoneDate),
+            ("Дом", before.HouseId, t.HouseId),
+            ("Подъезд", before.Section, t.Section),
+            ("Квартира", before.Apartment, t.Apartment),
+            ("Телефон", before.Phone, t.Phone),
+            ("Абонент", before.SubscriberId, t.SubscriberId)));
 
     public static string Account(Subscriber s) => $"л/с {s.Account}, {s.ShortName}, кв. {s.Apartment}";
 

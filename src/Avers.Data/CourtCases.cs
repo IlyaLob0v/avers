@@ -1,4 +1,5 @@
 using Avers.Domain;
+using Microsoft.EntityFrameworkCore;
 
 namespace Avers.Data;
 
@@ -6,6 +7,9 @@ namespace Avers.Data;
 public static class CourtCases
 {
     public const int MaxTextLength = 2000;
+
+    public static List<CourtCase> Load(AversDbContext db, int subscriberId) =>
+        db.CourtCases.AsNoTracking().Where(c => c.SubscriberId == subscriberId).OrderByDescending(c => c.Id).ToList();
 
     /// <summary>Сохраняет дело абонента; черновик с Id = 0 — новое дело. Правка попадает в журнал изменений.</summary>
     public static string? Save(AversDbContext db, int subscriberId, CourtCase draft, string who, DateTimeOffset at)
@@ -28,6 +32,8 @@ public static class CourtCases
         var item = draft.Id == 0 ? new CourtCase { SubscriberId = subscriberId } : db.CourtCases.FirstOrDefault(c => c.Id == draft.Id && c.SubscriberId == subscriberId);
         if (item is null)
             return "Дело не найдено.";
+        if (draft.Id != 0 && item.Revision != draft.Revision)
+            throw new DbUpdateConcurrencyException("Судебное дело изменено другим сотрудником. Обновите сведения перед сохранением.");
 
         var isNew = draft.Id == 0;
         ChangeLog.Add(db, at, who, isNew ? "Новое судебное дело" : "Судебное дело", ChangeLog.Account(subscriber), ChangeLog.Diff(

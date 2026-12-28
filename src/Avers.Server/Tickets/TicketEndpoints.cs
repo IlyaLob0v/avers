@@ -21,15 +21,15 @@ public static class TicketEndpoints
     {
         var api = app.MapGroup("/api").WithTags("Заявки").RequireAuthorization(Policies.TicketsView);
 
-        api.MapGet("/tickets", List);
-        api.MapGet("/tickets/by-month", ByMonth);
-        api.MapGet("/tickets/by-house", ByHouse);
+        api.MapGet("/tickets", List).LogsView("Журнал заявок", AccessLogFilter.Query);
+        api.MapGet("/tickets/by-month", ByMonth).LogsView("Заявки за месяц", AccessLogFilter.Query);
+        api.MapGet("/tickets/by-house", ByHouse).LogsView("Журнал заявок по дому", AccessLogFilter.Query);
         api.MapGet("/tickets/years", (AversDbContext db, TimeProvider time) => TypedResults.Ok(TicketQueries.Years(db, time.Today())));
-        api.MapGet("/tickets/{id:int}", Get);
+        api.MapGet("/tickets/{id:int}", Get).LogsView("Карточка заявки", AccessLogFilter.TicketSubscriber("id"));
         api.MapGet("/tickets/{id:int}/apartment", Apartment).RequireAuthorization(Policies.SubscribersView).LogsView("Квартира заявки", AccessLogFilter.TicketSubscriber("id"));
-        api.MapPost("/tickets", Create).RequireAuthorization(Policies.TicketsCreate);
-        api.MapPut("/tickets/{id:int}", Update).RequireAuthorization(Policies.TicketsCreate);
-        api.MapGet("/houses/{houseId:int}/tickets", ForHouse);
+        api.MapPost("/tickets", Create).RequireAuthorization(Policies.TicketsCreate).AllowPilotWrite();
+        api.MapPut("/tickets/{id:int}", Update).RequireAuthorization(Policies.TicketsCreate).AllowPilotWrite();
+        api.MapGet("/houses/{houseId:int}/tickets", ForHouse).LogsView("Заявки дома", AccessLogFilter.House("houseId"));
         api.MapGet("/houses/{houseId:int}/service-info", ServiceInfo);
         api.MapGet("/subscribers/{subscriberId:int}/tickets", ForSubscriber).LogsView("Заявки абонента", AccessLogFilter.Subscriber("subscriberId"));
     }
@@ -197,7 +197,13 @@ public static class TicketEndpoints
         if (errors.Count > 0)
             return TypedResults.ValidationProblem(errors);
 
+        if (request.Revision is null || request.Revision != ticket.Revision)
+            return TypedResults.Problem("Заявка уже изменена другим сотрудником. Перечитайте её перед сохранением.",
+                statusCode: StatusCodes.Status409Conflict, title: "Заявка изменилась", type: "urn:avers:concurrent-edit");
+
         var before = ChangeLog.TicketState(ticket);
+        var contactError = Avers.Data.Tickets.CorrectContact(db, ticket, request.HouseId, request.Section, request.Apartment, request.Phone);
+        if (contactError is not null) return Invalid("address", contactError);
         if (request.Fault is not null) ticket.Fault = request.Fault.Trim();
         if (request.Mechanic is not null) ticket.Mechanic = request.Mechanic.Trim();
         if (request.RisersNote is not null) ticket.RisersNote = request.RisersNote.Trim();
@@ -224,7 +230,7 @@ public static class TicketEndpoints
         t.Section, t.Apartment, t.SubscriberId, t.Subscriber?.FullName ?? "", t.Subscriber?.Account ?? "", t.Phone,
         t.Kind.ToString(), Billing.KindTitle(t.Kind), t.Fault, t.WorkDone, t.Mechanic, t.Status.ToString(),
         t.AcceptedBy, t.DoneDate, t.RisersNote, CanEdit(user, t), t.AcceptedByUserId,
-        t.Subscriber?.LastName ?? "", t.Subscriber?.FirstName ?? "", t.Subscriber?.Patronymic ?? "");
+        t.Subscriber?.LastName ?? "", t.Subscriber?.FirstName ?? "", t.Subscriber?.Patronymic ?? "", t.Revision);
 
     private static bool TryParse<T>(string? value, out T? result) where T : struct, Enum
     {

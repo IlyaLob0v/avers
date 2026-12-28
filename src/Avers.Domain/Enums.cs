@@ -8,7 +8,9 @@ public enum UserRole
     AdsHead,
     Dispatcher,
     Lawyer,
-    Reader
+    Reader,
+    Accountant,
+    ChiefAccountant
 }
 
 public enum TicketStatus
@@ -69,5 +71,6 @@ public enum AppModule
     Domofo,
     Reader,
     Access,
-    ChangeLog
+    ChangeLog,
+    Finance
 }

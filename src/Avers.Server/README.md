@@ -1,5 +1,7 @@
 # Avers.Server
 
+[Пилот бухгалтерии и перенос JACK](../../docs/finance-pilot.md) описывает отдельные права БД, назначение сотрудников и проверку реестров ОЭК.
+
 Сервер приложений «Аверса» (ADR-0003): ASP.NET Core 10, Minimal API, EF Core 10 поверх `Avers.Domain` и `Avers.Data`.
 Рабочая база — PostgreSQL (Npgsql), учебный режим — SQLite с демо-данными Омска.
 DTO для настольного клиента — в `Avers.Contracts`.
@@ -40,7 +42,7 @@ dotnet run --project src/Avers.Server -- --Avers:Database:Provider=Postgres
 
 ```bash
 dotnet tool restore
-dotnet ef migrations add <Название> --project src/Avers.Data --output-dir Migrations
+dotnet ef migrations add <Название> --context AversDbContext --project src/Avers.Data --output-dir Migrations
 ```
 
 `Avers:KeysDirectory` — папка ключей, которыми подписаны входы. Без неё ключи живут в памяти и после перезапуска
@@ -88,6 +90,7 @@ dotnet ef migrations add <Название> --project src/Avers.Data --output-di
 | Метод | Путь | Кто может |
 |---|---|---|
 | GET | `/api/mobile/houses?street=&house=` — поиск дома по началу названия улицы и номера | модуль «Антенны» (просмотр) |
+| GET | `/api/mobile/house-directory?q=&offset=0` — реестр домов; поиск по всем словам адреса, общее число совпадений и следующие 50 домов | то же |
 | GET | `/api/mobile/houses/{id}` — управляющая компания, техника, неисправность, схемы | то же |
 
 Программа подключается к серверу, если адрес задан ключом `--server=http://адрес:5115` или в файле

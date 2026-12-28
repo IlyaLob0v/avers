@@ -10,10 +10,15 @@ public static class RoleCatalog
         (UserRole.AdsHead, "Начальник АДС"),
         (UserRole.Dispatcher, "Пользователь АДС (диспетчер)"),
         (UserRole.Lawyer, "Юрист"),
-        (UserRole.Reader, "Читатель (радиомеханик)")
+        (UserRole.Reader, "Читатель (радиомеханик)"),
+        (UserRole.Accountant, "Бухгалтер"),
+        (UserRole.ChiefAccountant, "Главный бухгалтер")
     ];
 
     public static string Title(UserRole role) => All.First(x => x.Role == role).Title;
+
+    public static bool CanEditAccount(UserRole role, bool granted) =>
+        Can(role, AppModule.Abon, out var level) && (level == AccessLevel.Edit || granted);
 
     public static bool Can(UserRole role, AppModule module, out AccessLevel level)
     {
@@ -69,5 +74,7 @@ public static class RoleCatalog
         { (UserRole.Reader, AppModule.Anten), AccessLevel.View },
         { (UserRole.Reader, AppModule.Scheme), AccessLevel.ScreenOnly },
         { (UserRole.Reader, AppModule.Reader), AccessLevel.View },
+        { (UserRole.Accountant, AppModule.Finance), AccessLevel.Edit },
+        { (UserRole.ChiefAccountant, AppModule.Finance), AccessLevel.Edit },
     };
 }

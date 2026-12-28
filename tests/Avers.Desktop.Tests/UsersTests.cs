@@ -25,6 +25,23 @@ public class UsersTests
     }
 
     [AvaloniaFact]
+    public void Access_RoleChangeClearsExtraPaymentPermission()
+    {
+        using var app = new DesktopApp();
+        app.Go(AppModule.Access);
+        var page = app.Vm.AccessScreen;
+        page.NewEmployeeCommand.Execute(null);
+        Assert.True(page.CanGrantAccountEdit);
+        page.EditUserCanEditAccount = true;
+        page.EditUserRole = page.RoleOptions.Single(r => r.Role == UserRole.Reader);
+        Assert.False(page.CanGrantAccountEdit);
+        Assert.False(page.EditUserCanEditAccount);
+        page.EditUserRole = page.RoleOptions.Single(r => r.Role == UserRole.Lawyer);
+        Assert.True(page.CanGrantAccountEdit);
+        Assert.False(page.EditUserCanEditAccount);
+    }
+
+    [AvaloniaFact]
     public void Access_AdministratorCannotDisableSelf()
     {
         using var app = new DesktopApp();

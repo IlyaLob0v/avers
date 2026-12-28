@@ -3,6 +3,7 @@ namespace Avers.Domain;
 public sealed class House
 {
     public int Id { get; set; }
+    public long Revision { get; set; }
     public int StreetId { get; set; }
     public Street Street { get; set; } = null!;
     public string Number { get; set; } = "";
@@ -28,6 +29,10 @@ public sealed class House
     public string? OpenFault { get; set; }
     public string? OpenFaultReason { get; set; }
     public DateOnly? OpenFaultPlannedFix { get; set; }
+
+    /// <summary>Точка дома на офлайн-карте (WGS 84). Пусто — дом ещё не найден на карте.</summary>
+    public double? Latitude { get; set; }
+    public double? Longitude { get; set; }
 
     public ICollection<Subscriber> Subscribers { get; set; } = new List<Subscriber>();
     public ICollection<WorkTicket> Tickets { get; set; } = new List<WorkTicket>();

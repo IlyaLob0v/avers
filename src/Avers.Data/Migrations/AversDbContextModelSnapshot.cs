@@ -22,6 +22,206 @@ namespace Avers.Data.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("Avers.Data.Finance.FinanceDecision", b =>
+                {
+                    b.Property<Guid>("RequestId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Actor")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("AgentData")
+                        .HasColumnType("text");
+
+                    b.Property<DateTimeOffset>("At")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ControlData")
+                        .HasColumnType("text");
+
+                    b.Property<string>("IssueData")
+                        .HasColumnType("text");
+
+                    b.Property<string>("Organization")
+                        .IsRequired()
+                        .HasMaxLength(160)
+                        .HasColumnType("character varying(160)");
+
+                    b.Property<int>("Period")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<int>("Sequence")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("SnapshotId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("RequestId");
+
+                    b.HasIndex("SnapshotId");
+
+                    b.HasIndex("Organization", "Period", "Sequence")
+                        .IsUnique();
+
+                    b.ToTable("Decisions", "finance");
+                });
+
+            modelBuilder.Entity("Avers.Data.Finance.FinanceSnapshot", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<byte[]>("Data")
+                        .IsRequired()
+                        .HasColumnType("bytea");
+
+                    b.Property<string>("Fingerprint")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("Hash")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Organization")
+                        .IsRequired()
+                        .HasMaxLength(160)
+                        .HasColumnType("character varying(160)");
+
+                    b.Property<int>("Period")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("SourceHash")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<byte[]>("Workbook")
+                        .IsRequired()
+                        .HasColumnType("bytea");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Organization", "Period", "Fingerprint")
+                        .IsUnique();
+
+                    b.ToTable("Snapshots", "finance_inbox");
+                });
+
+            modelBuilder.Entity("Avers.Data.JackPayment", b =>
+                {
+                    b.Property<long>("Id")
+                        .HasColumnType("bigint")
+                        .HasColumnName("payid");
+
+                    b.Property<decimal>("Amount")
+                        .HasColumnType("numeric")
+                        .HasColumnName("amount");
+
+                    b.Property<int>("ConnectionTypeId")
+                        .HasColumnType("integer")
+                        .HasColumnName("connection_type_id");
+
+                    b.Property<DateTime>("PaidAt")
+                        .HasColumnType("timestamp without time zone")
+                        .HasColumnName("paid_at");
+
+                    b.Property<int>("PayTypeId")
+                        .HasColumnType("integer")
+                        .HasColumnName("pay_type_id");
+
+                    b.Property<DateTime>("Period")
+                        .HasColumnType("timestamp without time zone")
+                        .HasColumnName("period");
+
+                    b.Property<string>("RecordedBy")
+                        .HasColumnType("text")
+                        .HasColumnName("recorded_by");
+
+                    b.Property<string>("Source")
+                        .HasColumnType("text")
+                        .HasColumnName("source");
+
+                    b.Property<int>("SubscriberId")
+                        .HasColumnType("integer")
+                        .HasColumnName("subscriber_id");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp without time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PaidAt");
+
+                    b.HasIndex("SubscriberId", "Period");
+
+                    b.ToTable("payment_history", "jack_archive");
+                });
+
+            modelBuilder.Entity("Avers.Data.PaymentOperation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Receipt")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Request")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<int>("SubscriberId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("PaymentOperations");
+                });
+
+            modelBuilder.Entity("Avers.Data.PaymentYearTotal", b =>
+                {
+                    b.Property<int>("SubscriberId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Year")
+                        .HasColumnType("integer");
+
+                    b.Property<decimal>("Charged")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<decimal>("Paid")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<int>("Unpaid")
+                        .HasColumnType("integer");
+
+                    b.HasKey("SubscriberId", "Year");
+
+                    b.ToTable("PaymentYearTotals");
+                });
+
             modelBuilder.Entity("Avers.Domain.AccessLogEntry", b =>
                 {
                     b.Property<int>("Id")
@@ -180,6 +380,10 @@ namespace Avers.Data.Migrations
                         .HasMaxLength(2000)
                         .HasColumnType("character varying(2000)");
 
+                    b.Property<long>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint");
+
                     b.Property<decimal>("StateDuty")
                         .HasPrecision(12, 2)
                         .HasColumnType("numeric(12,2)");
@@ -238,6 +442,12 @@ namespace Avers.Data.Migrations
                     b.Property<DateOnly?>("LastPpr")
                         .HasColumnType("date");
 
+                    b.Property<double?>("Latitude")
+                        .HasColumnType("double precision");
+
+                    b.Property<double?>("Longitude")
+                        .HasColumnType("double precision");
+
                     b.Property<string>("Number")
                         .IsRequired()
                         .HasMaxLength(20)
@@ -272,6 +482,10 @@ namespace Avers.Data.Migrations
                         .IsRequired()
                         .HasMaxLength(16)
                         .HasColumnType("character varying(16)");
+
+                    b.Property<long>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint");
 
                     b.Property<int>("Risers")
                         .HasColumnType("integer");
@@ -514,6 +728,10 @@ namespace Avers.Data.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
 
+                    b.Property<long>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint");
+
                     b.HasKey("Id");
 
                     b.ToTable("Organizations");
@@ -589,6 +807,10 @@ namespace Avers.Data.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<long>("CardRevision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint");
+
                     b.Property<DateOnly?>("ContractDate")
                         .HasColumnType("date");
 
@@ -605,6 +827,11 @@ namespace Avers.Data.Migrations
                     b.Property<DateOnly?>("ContractTerminated")
                         .HasColumnType("date");
 
+                    b.Property<string>("Director")
+                        .IsRequired()
+                        .HasMaxLength(250)
+                        .HasColumnType("character varying(250)");
+
                     b.Property<string>("FirstName")
                         .IsRequired()
                         .HasMaxLength(80)
@@ -613,10 +840,23 @@ namespace Avers.Data.Migrations
                     b.Property<int>("HouseId")
                         .HasColumnType("integer");
 
+                    b.Property<string>("Inn")
+                        .IsRequired()
+                        .HasMaxLength(12)
+                        .HasColumnType("character varying(12)");
+
                     b.Property<string>("InnerCode")
                         .IsRequired()
                         .HasMaxLength(32)
                         .HasColumnType("character varying(32)");
+
+                    b.Property<bool>("IsLegalEntity")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Kpp")
+                        .IsRequired()
+                        .HasMaxLength(9)
+                        .HasColumnType("character varying(9)");
 
                     b.Property<string>("LastName")
                         .IsRequired()
@@ -624,7 +864,13 @@ namespace Avers.Data.Migrations
                         .HasColumnType("character varying(80)");
 
                     b.Property<DateOnly?>("LastPaymentDate")
+                        .IsConcurrencyToken()
                         .HasColumnType("date");
+
+                    b.Property<string>("LegalAddress")
+                        .IsRequired()
+                        .HasMaxLength(250)
+                        .HasColumnType("character varying(250)");
 
                     b.Property<string>("Notes")
                         .IsRequired()
@@ -634,6 +880,11 @@ namespace Avers.Data.Migrations
                         .IsRequired()
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)");
+
+                    b.Property<string>("Ogrn")
+                        .IsRequired()
+                        .HasMaxLength(15)
+                        .HasColumnType("character varying(15)");
 
                     b.Property<string>("Patronymic")
                         .IsRequired()
@@ -836,6 +1087,10 @@ namespace Avers.Data.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<long>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint");
+
                     b.Property<string>("RisersNote")
                         .IsRequired()
                         .HasColumnType("text");
@@ -886,6 +1141,11 @@ namespace Avers.Data.Migrations
                         .HasPrecision(12, 2)
                         .HasColumnType("numeric(12,2)");
 
+                    b.Property<bool>("ImportedFromJack")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
                     b.Property<int>("Month")
                         .HasColumnType("integer");
 
@@ -899,6 +1159,10 @@ namespace Avers.Data.Migrations
                     b.Property<string>("RecordedBy")
                         .HasMaxLength(120)
                         .HasColumnType("character varying(120)");
+
+                    b.Property<long>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint");
 
                     b.Property<string>("Source")
                         .HasMaxLength(40)
@@ -916,10 +1180,32 @@ namespace Avers.Data.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("PaidAt");
+
+                    b.HasIndex("Year", "Month");
+
                     b.HasIndex("SubscriberId", "Year", "Month")
                         .IsUnique();
 
                     b.ToTable("Payments");
+                });
+
+            modelBuilder.Entity("Avers.Data.Finance.FinanceDecision", b =>
+                {
+                    b.HasOne("Avers.Data.Finance.FinanceSnapshot", null)
+                        .WithMany()
+                        .HasForeignKey("SnapshotId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Avers.Data.PaymentYearTotal", b =>
+                {
+                    b.HasOne("Avers.Domain.Subscriber", null)
+                        .WithMany()
+                        .HasForeignKey("SubscriberId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Avers.Domain.CourtCase", b =>
@@ -942,7 +1228,7 @@ namespace Avers.Data.Migrations
                     b.HasOne("Avers.Domain.Street", "Street")
                         .WithMany("Houses")
                         .HasForeignKey("StreetId")
-                        .OnDelete(DeleteBehavior.Cascade)
+                        .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
 
                     b.Navigation("Organization");
@@ -955,7 +1241,7 @@ namespace Avers.Data.Migrations
                     b.HasOne("Avers.Domain.House", "House")
                         .WithMany("Schemes")
                         .HasForeignKey("HouseId")
-                        .OnDelete(DeleteBehavior.Cascade)
+                        .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
 
                     b.Navigation("House");
@@ -977,7 +1263,7 @@ namespace Avers.Data.Migrations
                     b.HasOne("Avers.Domain.House", "House")
                         .WithMany("Intercoms")
                         .HasForeignKey("HouseId")
-                        .OnDelete(DeleteBehavior.Cascade)
+                        .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
 
                     b.Navigation("House");
@@ -988,7 +1274,7 @@ namespace Avers.Data.Migrations
                     b.HasOne("Avers.Domain.House", "House")
                         .WithMany()
                         .HasForeignKey("HouseId")
-                        .OnDelete(DeleteBehavior.Cascade)
+                        .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
 
                     b.Navigation("House");
@@ -999,7 +1285,7 @@ namespace Avers.Data.Migrations
                     b.HasOne("Avers.Domain.House", "House")
                         .WithMany("Ppr")
                         .HasForeignKey("HouseId")
-                        .OnDelete(DeleteBehavior.Cascade)
+                        .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
 
                     b.Navigation("House");
@@ -1010,7 +1296,7 @@ namespace Avers.Data.Migrations
                     b.HasOne("Avers.Domain.House", "House")
                         .WithMany("Subscribers")
                         .HasForeignKey("HouseId")
-                        .OnDelete(DeleteBehavior.Cascade)
+                        .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
 
                     b.Navigation("House");
@@ -1048,7 +1334,7 @@ namespace Avers.Data.Migrations
                     b.HasOne("Avers.Domain.House", "House")
                         .WithMany("Tickets")
                         .HasForeignKey("HouseId")
-                        .OnDelete(DeleteBehavior.Cascade)
+                        .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
 
                     b.HasOne("Avers.Domain.Subscriber", "Subscriber")

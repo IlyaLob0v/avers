@@ -16,7 +16,7 @@ if ! [[ $tolerance =~ ^[0-9]+$ ]]; then
 fi
 
 dir=/var/backups/avers
-check_db=avers_restore_check
+check_db="avers_restore_check_$$"
 latest=$(find "$dir" -maxdepth 1 -name 'avers-*.dump' -printf '%T@ %p\n' 2>/dev/null | sort -n | tail -1 | cut -d' ' -f2-)
 [ -n "$latest" ] || { echo "ОШИБКА: в $dir нет ни одной копии avers-<дата>.dump"; exit 1; }
 if [ -n "$(find "$latest" -mmin +$((2 * 24 * 60)))" ]; then
@@ -24,19 +24,54 @@ if [ -n "$(find "$latest" -mmin +$((2 * 24 * 60)))" ]; then
     exit 1
 fi
 
+# Читаем только из архива, без распаковки на сервер и без вывода секретов в журнал.
+bundle=${latest%.dump}-files.tar.gz
+keys=var/lib/avers-server/keys
+ca=var/lib/caddy/.local/share/caddy/pki/authorities/local
+if [[ -e "$bundle" || -d "/$keys" || -d "/$ca" ]]; then
+    if [[ ! -s "$bundle" ]] || ! gzip -t -- "$bundle" || ! tar -tzf "$bundle" > /dev/null; then
+        echo "ОШИБКА: архив ключей отсутствует или повреждён: $bundle"
+        exit 1
+    fi
+    check_member() {
+        local size
+        if ! size=$(tar -xOzf "$bundle" --wildcards --no-wildcards-match-slash -- "$1" 2>/dev/null | wc -c) || (( size == 0 )); then
+            echo "ОШИБКА: архив ключей не содержит необходимых данных: $1"
+            exit 1
+        fi
+    }
+    if [[ -d "/$keys" ]]; then check_member "$keys/key-*.xml"; fi
+    if [[ -d "/$ca" ]]; then
+        check_member "$ca/root.crt"
+        check_member "$ca/root.key"
+    fi
+fi
+
 sql() { runuser -u postgres -- psql -X -q -t -A -v ON_ERROR_STOP=1 "$@"; }
 drop() { runuser -u postgres -- dropdb --if-exists "$check_db"; }
+check_case() { sql -d "$1" <<< "SELECT lower('ОМСК Ё') = 'омск ё';"; }
+locale_options=()
+if [[ $(check_case postgres) != t ]]; then
+    locale_options=(--locale-provider=icu --icu-locale=ru)
+fi
+runuser -u postgres -- createdb -E UTF8 -T template0 "${locale_options[@]}" "$check_db"
 trap drop EXIT
-drop
-runuser -u postgres -- createdb -E UTF8 -T template0 "$check_db"
 echo "Восстанавливаю $latest во временную базу $check_db…"
 if ! runuser -u postgres -- pg_restore --no-owner --no-privileges --exit-on-error -d "$check_db" < "$latest"; then
     echo "ОШИБКА: копия $latest не восстанавливается"
     exit 1
 fi
 
+if [[ $(check_case "$check_db") != t ]]; then
+    echo "ОШИБКА: после восстановления PostgreSQL не переводит кириллицу в нижний регистр. Проверьте локаль базы."
+    exit 1
+fi
+if [[ $(check_case avers) != t ]]; then
+    echo "ВНИМАНИЕ: рабочая база требует резервного поиска. До переноса проверьте локаль PostgreSQL." >&2
+fi
+
 failed=0
-for table in Users Streets Houses Subscribers Payments Tickets IntercomTickets SubscriberDocuments HouseSchemeFiles ChangeLog; do
+for table in Users Streets Houses Subscribers Payments PaymentOperations Tickets IntercomTickets SubscriberDocuments HouseSchemeFiles ChangeLog; do
     live=$(sql -d avers -c "SELECT count(*) FROM \"$table\"")
     copy=$(sql -d "$check_db" -c "SELECT count(*) FROM \"$table\"")
     diff=$(( live > copy ? live - copy : copy - live ))
@@ -48,6 +83,60 @@ for table in Users Streets Houses Subscribers Payments Tickets IntercomTickets S
         echo "$table: в рабочей базе $live, в копии $copy"
     fi
 done
+
+# Сверяем внутри восстановленной копии. Рабочие месяцы могли измениться после ночного копирования.
+if [[ "$(sql -d avers -c "SELECT to_regclass('\"PaymentYearTotals\"') IS NOT NULL")" == t ]]; then
+    valid=$(sql -d "$check_db" <<'SQL'
+        WITH monthly AS (
+            SELECT "SubscriberId", "Year", sum("Tariff") AS charged, sum(coalesce("Amount", 0)) AS paid,
+                   count(*) FILTER (WHERE "Amount" IS NULL) AS unpaid
+              FROM "Payments" GROUP BY 1, 2
+        )
+        SELECT NOT EXISTS (
+            SELECT FROM monthly m FULL JOIN "PaymentYearTotals" y USING ("SubscriberId", "Year")
+             WHERE coalesce(m.charged, 0) <> coalesce(y."Charged", 0)
+                OR coalesce(m.paid, 0) <> coalesce(y."Paid", 0)
+                OR coalesce(m.unpaid, 0) <> coalesce(y."Unpaid", 0)
+        );
+SQL
+    )
+    if [[ "$valid" != t ]]; then
+        echo "ОШИБКА: годовые итоги не совпадают с начислениями и оплатами в копии"
+        failed=1
+    fi
+fi
+
+# Архив неизменяемый. Суммы до и после границы переноса сверяем раздельно.
+if [[ "$(sql -d avers -c "SELECT to_regclass('jack_archive.payment_history') IS NOT NULL")" == t ]]; then
+    archive_totals="SELECT period < date '1998-01-01', count(*), sum(amount) FROM jack_archive.payment_history GROUP BY 1 ORDER BY 1"
+    live=$(sql -d avers -c "$archive_totals")
+    if [[ "$(sql -d "$check_db" -c "SELECT to_regclass('jack_archive.payment_history') IS NOT NULL")" != t ]] ||
+       [[ "$(sql -d "$check_db" -c "$archive_totals")" != "$live" ]]; then
+        echo "ОШИБКА: архив JACK отсутствует либо расходятся число или суммы платежей"
+        failed=1
+    fi
+fi
+
+# Книга и решения восстанавливаются вместе. Новые решения после копии допустимы.
+if [[ "$(sql -d avers -c "SELECT to_regclass('finance_inbox.\"Snapshots\"') IS NOT NULL")" == t ]]; then
+    valid=$(sql -d "$check_db" <<'SQL'
+        SELECT NOT EXISTS (
+            SELECT 1 FROM finance_inbox."Snapshots" s
+            WHERE upper(encode(sha256(s."Workbook"), 'hex')) <> s."SourceHash"
+               OR upper(encode(sha256(convert_to('oek-v1|' || s."Organization" || '|' || s."Period" || '|' ||
+                   upper(encode(sha256(s."Data"), 'hex')), 'UTF8')), 'hex')) <> s."Hash"
+               OR NOT EXISTS (SELECT FROM finance."Decisions" d WHERE d."SnapshotId" = s."Id" AND d."Action" = 'preview')
+        ) AND NOT EXISTS (
+            SELECT FROM finance."Decisions" GROUP BY "Organization", "Period"
+            HAVING min("Sequence") <> 1 OR max("Sequence") <> count(*)
+        );
+SQL
+    )
+    if [[ "$valid" != t ]]; then
+        echo "ОШИБКА: нарушена целостность финансовых реестров или журнала решений"
+        failed=1
+    fi
+fi
 
 if [ "$failed" -ne 0 ]; then
     echo "ОШИБКА: копия $latest не совпадает с рабочей базой"

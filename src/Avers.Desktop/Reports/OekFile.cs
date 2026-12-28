@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
 using Avers.Data;
+using Avers.Data.Finance;
 using ClosedXML.Excel;
 
 namespace Avers.Desktop.Reports;
@@ -20,7 +21,11 @@ public static class OekFile
         var sheet = book.Worksheet(1);
         var columns = new Dictionary<string, int>();
         foreach (var cell in sheet.Row(1).CellsUsed())
-            columns.TryAdd(cell.GetString().Split(',')[0].Trim().ToUpperInvariant(), cell.Address.ColumnNumber);
+        {
+            var name = cell.GetString().Split(',')[0].Trim().ToUpperInvariant();
+            if (!columns.TryAdd(name, cell.Address.ColumnNumber) && Required.Contains(name))
+                throw new InvalidDataException($"В файле два столбца {name}.");
+        }
         var missing = Required.Where(c => !columns.ContainsKey(c)).ToList();
         if (missing.Count > 0)
             throw new InvalidDataException($"В файле нет полей: {string.Join(", ", missing)}. Нужен файл начислений ОЭК (nachMMYYYY_an).");
@@ -30,14 +35,25 @@ public static class OekFile
         {
             string Text(string c) => row.Cell(columns[c]).GetFormattedString().Trim();
             // Суммы и даты бывают и текстом («115,50», «14.08.2026»): запятая — десятичная, а не разделитель тысяч.
-            decimal Money(string c) => row.Cell(columns[c]).DataType == XLDataType.Number
-                ? row.Cell(columns[c]).GetValue<decimal>()
-                : decimal.TryParse(Text(c).Replace(" ", "").Replace("\u00A0", "").Replace(',', '.'), NumberStyles.Number, CultureInfo.InvariantCulture, out var v) ? v : 0;
+            decimal Money(string c)
+            {
+                var cell = row.Cell(columns[c]);
+                if (cell.IsEmpty(XLCellsUsedOptions.Contents)) return 0;
+                return OekWorkbook.TryMoney(cell, out var value) ? value
+                    : throw new InvalidDataException($"Строка {row.RowNumber()}, {c} — неверная сумма.");
+            }
             var account = Text("ACCOUNT");
             if (account == "")
                 continue;
-            var paidAt = row.Cell(columns["DATE_PAY"]).TryGetValue(out DateTime d) ? DateOnly.FromDateTime(d)
-                : DateOnly.TryParseExact(Text("DATE_PAY"), "dd.MM.yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out var t) ? t : (DateOnly?)null;
+            var date = row.Cell(columns["DATE_PAY"]);
+            DateOnly? paidAt = null;
+            if (date.HasFormula) throw new InvalidDataException($"Строка {row.RowNumber()}, DATE_PAY — формула вместо даты.");
+            if (date.DataType == XLDataType.DateTime)
+                paidAt = DateOnly.FromDateTime(date.GetDateTime());
+            else if (DateOnly.TryParseExact(Text("DATE_PAY"), "dd.MM.yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out var t))
+                paidAt = t;
+            else if (!date.IsEmpty(XLCellsUsedOptions.Contents))
+                throw new InvalidDataException($"Строка {row.RowNumber()}, DATE_PAY — неверная дата.");
             rows.Add(new OekRow(account, Text("LS"), Text("ADDRESS"), Text("NKWART"), Money("NACH_AN"), Money("SUMMA_AN"), paidAt));
         }
         return rows;

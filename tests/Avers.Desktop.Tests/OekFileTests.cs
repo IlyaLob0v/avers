@@ -5,6 +5,27 @@ namespace Avers.Desktop.Tests;
 
 public class OekFileTests
 {
+    [Theory]
+    [InlineData(6, "не число", "SUMMA_AN")]
+    [InlineData(5, "12.123", "NACH_AN")]
+    [InlineData(7, "31.09.2026", "DATE_PAY")]
+    public void Read_RejectsMalformedValues(int column, string value, string error)
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"nach082026_an-{Guid.NewGuid():N}.xlsx");
+        try
+        {
+            using var book = new XLWorkbook();
+            var sheet = book.AddWorksheet("Лист1");
+            string[] headers = ["ACCOUNT", "LS", "ADDRESS", "NKWART", "NACH_AN", "SUMMA_AN", "DATE_PAY"];
+            for (var c = 0; c < headers.Length; c++) sheet.Cell(1, c + 1).Value = headers[c];
+            sheet.Cell(2, 1).Value = "0011";
+            sheet.Cell(2, column).Value = value;
+            book.SaveAs(path);
+            Assert.Contains(error, Assert.Throws<InvalidDataException>(() => OekFile.Read(path)).Message);
+        }
+        finally { File.Delete(path); }
+    }
+
     [Fact]
     public void Read_TakesFieldsByDbfHeaders()
     {

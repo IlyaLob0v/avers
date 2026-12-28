@@ -13,11 +13,24 @@
 
 ```sh
 dotnet build Avers.sln       # сборка
-dotnet test Avers.sln        # все тесты
+dotnet test Avers.sln -m:1   # все тесты, проекты последовательно
 dotnet format Avers.sln      # форматирование по .editorconfig
 ```
 
+Поиск и поведение карты проверяются отдельно, Node.js 24, без npm-пакетов:
+
+```sh
+node --test tests/map-search.test.cjs
+```
+
+Проверяются городские адреса вне базы Аверса, варианты номера дома, дубли, переход к зданию,
+загрузка справочника, выход во время запроса и каталог из 56 тысяч зданий. Эти проверки также идут в Windows CI.
+
 В VS Code те же команды есть в задачах, сборка — `Ctrl+Shift+B`.
+
+Windows CI также запускает тестовые проекты последовательно и сохраняет подробный вывод.
+Это ограничивает одновременное потребление памяти тестовыми процессами. Внутри тестов интерфейса
+параллельное выполнение отключено: окна используют один поток Avalonia.
 
 Серверные тесты по умолчанию идут на SQLite. Чтобы прогнать их на PostgreSQL:
 
@@ -26,7 +39,18 @@ docker compose -f db/docker-compose.yml up -d
 AVERS_TEST_POSTGRES="Host=localhost;Username=avers;Password=<пароль из .env>" dotnet test tests/Avers.Server.Tests
 ```
 
+Тесты переноса из старого Аверса (`JackTransferTests`) работают только на PostgreSQL. Без `AVERS_TEST_POSTGRES`
+они отмечены пропущенными (атрибут `[PostgresFact]`), в CI их прогоняет задача `server-postgres`.
+
+Работу рабочего места через сервер проверяет `ServerModeTests`: настоящий сервер в памяти процесса и
+`ServerStore`. Новый запрос в `ServerStore` сопровождается тестом там же.
+
 ## Запуск
+
+Для проверки запросов на миллионах искусственных записей используйте
+[Avers.DataProbe](../tools/Avers.DataProbe/README.md). Нужен отдельный PostgreSQL стенд и
+`AVERS_TEST_POSTGRES`. Проверка создаёт свою базу и удаляет её после завершения.
+
 
 | Что | Команда |
 |---|---|
@@ -62,7 +86,7 @@ docs/                документация, ADR
 сама база для этого не нужна):
 
 ```sh
-dotnet ef migrations add <Название> --project src/Avers.Data --output-dir Migrations
+dotnet ef migrations add <Название> --context AversDbContext --project src/Avers.Data --output-dir Migrations
 ```
 
 На PostgreSQL сервер применяет миграции при запуске (настройка `Migrate`, см.

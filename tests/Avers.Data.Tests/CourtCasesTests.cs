@@ -1,9 +1,52 @@
 using Avers.Domain;
+using Microsoft.EntityFrameworkCore;
 
 namespace Avers.Data.Tests;
 
 public class CourtCasesTests
 {
+    [Fact]
+    public void ExistingSqlite_AddsCourtRevisionWithoutLosingHistory()
+    {
+        using var database = new SqliteDatabase();
+        using var db = database.CreateContext();
+        var subscriber = new Subscriber { House = new House { Street = new Street { Name = "Тестовая" }, Number = "1" }, Account = "100" };
+        db.Subscribers.Add(subscriber);
+        db.SaveChanges();
+        Assert.Null(CourtCases.Save(db, subscriber.Id, Draft(), "Юрист", At));
+        db.ChangeTracker.Clear();
+        db.Database.ExecuteSqlRaw("ALTER TABLE \"CourtCases\" DROP COLUMN \"Revision\"");
+
+        SqliteSchema.EnsureRevisions(db);
+        SqliteSchema.EnsureRevisions(db);
+
+        Assert.Equal("2-1/2026", db.CourtCases.Single().OrderNumber);
+        Assert.Equal(0, db.CourtCases.Single().Revision);
+    }
+
+    [Fact]
+    public void Save_StaleCourtCase_DoesNotOverwriteColleague()
+    {
+        using var database = new SqliteDatabase();
+        using var db = database.CreateContext();
+        var subscriber = new Subscriber { House = new House { Street = new Street { Name = "Тестовая" }, Number = "1" }, Account = "100" };
+        db.Subscribers.Add(subscriber);
+        db.SaveChanges();
+        Assert.Null(CourtCases.Save(db, subscriber.Id, Draft(), "Первый", At));
+        var id = db.CourtCases.Single().Id;
+        var first = Draft(id);
+        first.Notes = "Изменения первого";
+        Assert.Null(CourtCases.Save(db, subscriber.Id, first, "Первый", At));
+        using var secondDb = database.CreateContext();
+        var stale = Draft(id);
+        stale.Notes = "Устаревшие изменения второго";
+
+        Assert.Throws<Microsoft.EntityFrameworkCore.DbUpdateConcurrencyException>(() =>
+            CourtCases.Save(secondDb, subscriber.Id, stale, "Второй", At));
+        Assert.Equal("Изменения первого", db.CourtCases.Single().Notes);
+        Assert.Equal(2, db.ChangeLog.Count());
+    }
+
     private static readonly DateOnly Today = new(2026, 10, 21);
     private static readonly DateTimeOffset At = new(2026, 10, 21, 10, 0, 0, TimeSpan.Zero);
 

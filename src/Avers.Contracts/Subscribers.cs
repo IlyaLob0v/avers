@@ -13,13 +13,14 @@ public sealed record SubscriberListItem(
     int HouseId,
     string Address,
     string Apartment,
-    decimal Debt);
+    decimal Debt,
+    string Section = "");
 
 /// <summary>
 /// Карточка квартиры: абонент, договор (номер, с кем заключён), обслуживающая дом организация
 /// (в старом Аверсе — «домовладелец»), итоги по лицевому счёту,
 /// последняя оплата и сколько месяцев прошло. <c>IsPaymentLate</c> — подсвечивать жёлтым
-/// (порог <c>PaymentWarningMonths</c> из настроек).
+/// (порог <c>PaymentWarningMonths</c> из настроек). <c>IsLegalEntity</c> — клиент юрлицо (контрагент).
 /// </summary>
 public sealed record SubscriberCard(
     int Id,
@@ -53,7 +54,13 @@ public sealed record SubscriberCard(
     PaymentDto? LastPayment,
     int? MonthsSinceLastPayment,
     bool IsPaymentLate,
-    int PaymentWarningMonths);
+    int PaymentWarningMonths,
+    bool IsLegalEntity,
+    long CardRevision = 0);
+
+public enum PaymentOutcome { Applied = 1, Changed, NotRecorded }
+
+public sealed record PaymentResolution(Guid OperationId, PaymentOutcome Outcome, PaymentDto? Payment = null);
 
 /// <summary>Месяц лицевого счёта: начислено по тарифу и сколько внесено.</summary>
 public sealed record PaymentDto(
@@ -66,12 +73,14 @@ public sealed record PaymentDto(
     string? Source,
     bool IsPaid,
     string? RecordedBy = null,
-    string? PayerName = null);
+    string? PayerName = null,
+    long Revision = 0);
 
 /// <summary>
 /// Внести оплату. Всё, кроме года, можно не заполнять: месяц — первый неоплаченный,
 /// сумма — тариф месяца, дата — сегодня, источник — «Касса». <c>PayerName</c> — кто оплатил, если не сам абонент.
 /// Кто внёс оплату в программу, сервер записывает сам по вошедшему пользователю.
+/// Для безопасного повтора рабочее место передаёт месяц и тот же <c>OperationId</c>.
 /// </summary>
 public sealed record RecordPaymentRequest(
     int Year,
@@ -79,4 +88,5 @@ public sealed record RecordPaymentRequest(
     decimal? Amount = null,
     DateOnly? PaidAt = null,
     string? Source = null,
-    string? PayerName = null);
+    string? PayerName = null,
+    Guid? OperationId = null);
