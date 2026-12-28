@@ -39,6 +39,21 @@ jobs:
         run: dotnet format Avers.sln --verify-no-changes
       - name: Publish Windows build
         run: dotnet publish src/Avers.Desktop/Avers.Desktop.csproj -p:PublishProfile=win-x64
+      - name: Verify Windows client against release manifest
+        shell: pwsh
+        run: |
+          $output = 'src/Avers.Desktop/bin/publish'
+          $client = "$output/Avers"
+          $revision = git rev-parse HEAD
+          $version = (Get-Item "$client/Avers.dll").VersionInfo.ProductVersion.Split('+')[0]
+          @{
+            version = $version
+            revision = $revision
+            clientSha256 = (Get-FileHash "$client/Avers.exe" -Algorithm SHA256).Hash
+            clientAssemblySha256 = (Get-FileHash "$client/Avers.dll" -Algorithm SHA256).Hash
+          } | ConvertTo-Json | Set-Content "$output/version.json" -Encoding utf8
+          Copy-Item deploy/windows/Test-AversBuild.ps1 $output
+          & "$output/Test-AversBuild.ps1" -Path $client -Reference "$output/version.json"
       - name: Smoke start
         shell: pwsh
         run: |
