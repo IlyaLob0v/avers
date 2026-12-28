@@ -568,24 +568,40 @@ public class ShellTests
     }
 
     [AvaloniaFact]
-    public void Legal_PrintAllClaims_OneWordFileForDebtorsNotInCourt()
+    public async Task Legal_PrintAllClaims_OneWordFileForDebtorsNotInCourt()
     {
         using var app = new DesktopApp("lawyer");
         app.Go(AppModule.Legal);
         var opened = new List<string>();
         app.Vm.OpenFile = opened.Add;
 
-        app.Vm.LegalScreen.PrintAllClaimsCommand.Execute(null);
+        await app.Vm.LegalScreen.PrintAllClaimsCommand.ExecuteAsync(null);
 
         var file = Assert.Single(opened);
-        string text;
-        using (var word = DocumentFormat.OpenXml.Packaging.WordprocessingDocument.Open(file, false))
-            text = word.MainDocumentPart!.Document!.Body!.InnerText;
-        var expected = app.Vm.LegalScreen.Debtors.Where(d => d.Unpaid >= Billing.ClaimUnpaidMonths && d.CourtCase is null && d.ContractTerminated is null).ToList();
+        using var word = DocumentFormat.OpenXml.Packaging.WordprocessingDocument.Open(file, false);
+        var body = word.MainDocumentPart!.Document!.Body!;
+        var expected = app.Vm.LegalScreen.Debtors.Where(d => !d.IsLegalEntity && d.Debt > 0 && d.Unpaid >= Billing.ClaimUnpaidMonths && d.CourtCase is null && d.ContractTerminated is null).ToList();
         Assert.NotEmpty(expected);
-        Assert.All(expected, d => Assert.Contains(d.Address, text));
-        Assert.All(app.Vm.LegalScreen.Debtors.Where(d => d.CourtCase is not null), d => Assert.DoesNotContain(d.Address + ".", text));
+        var addresses = body.Elements<DocumentFormat.OpenXml.Wordprocessing.Paragraph>()
+            .Select(p => p.InnerText).Where(s => s.StartsWith("Россия, ", StringComparison.Ordinal));
+        Assert.Equal(expected.Select(d => $"Россия, г. Омск, {d.Address}."), addresses);
+        Assert.Equal(expected.Count - 1, body.Descendants<DocumentFormat.OpenXml.Wordprocessing.Break>()
+            .Count(b => b.Type?.Value == DocumentFormat.OpenXml.Wordprocessing.BreakValues.Page));
         Assert.Contains($"уведомлений: {expected.Count}", app.Vm.Status);
+    }
+
+    [AvaloniaFact]
+    public async Task Legal_PrintAllClaims_ChangingFilterDiscardsDocument()
+    {
+        using var app = new DesktopApp("lawyer");
+        var screen = app.Vm.LegalScreen;
+        var opened = new List<string>();
+        app.Vm.OpenFile = opened.Add;
+        var pending = screen.PrintAllClaimsCommand.ExecuteAsync(null);
+        Assert.True(screen.PrintAllClaimsCommand.IsRunning);
+        screen.ClientFilter = "Юрлица";
+        await pending;
+        Assert.Empty(opened);
     }
 
     [AvaloniaFact]

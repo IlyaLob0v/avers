@@ -21,7 +21,7 @@ public static class WordForms
             var letter = Letter([$"Россия, {n.Address}."], lines[0], lines.Skip(1),
                 ["Зам. генерального директора\tН.С. Видяскина", "ООО «ПО «Аверс-Сервис»", "Исп. юридический отдел:", "т. (3812) 40-55-52, 38-40-11"]);
             return i == 0 ? letter : letter.Prepend(new Paragraph(new Run(new Break { Type = BreakValues.Page })));
-        }).ToList());
+        }));
 
     /// <summary>Заявление в суд или ОСП: шапка справа, текст, подпись директора и исполнитель.</summary>
     public static void Application(string[] header, string title, IEnumerable<string> body, string path) =>
@@ -71,11 +71,16 @@ public static class WordForms
     {
         using var doc = WordprocessingDocument.Create(path, WordprocessingDocumentType.Document);
         var main = doc.AddMainDocumentPart();
-        var body = new Body(blocks);
-        body.Append(new SectionProperties(
+        // Пакет может содержать тысячи писем. Записываем абзацы по мере перечисления.
+        using var writer = OpenXmlWriter.Create(main);
+        writer.WriteStartElement(new Document());
+        writer.WriteStartElement(new Body());
+        foreach (var block in blocks) writer.WriteElement(block);
+        writer.WriteElement(new SectionProperties(
             new PageSize { Width = 11906, Height = 16838 },
             new PageMargin { Top = 1134, Bottom = 1134, Left = 1701, Right = 850 }));
-        main.Document = new Document(body);
+        writer.WriteEndElement();
+        writer.WriteEndElement();
     }
 
     /// <summary>Абзац; табуляция в тексте уводит остаток строки к правому краю (подпись).</summary>
