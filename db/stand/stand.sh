@@ -13,6 +13,9 @@ export MSYS_NO_PATHCONV=1 # Git Bash: не превращать пути кон�
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 COMPOSE=(docker compose -f "$ROOT/db/docker-compose.yml" --profile legacy)
 if [[ -f "$ROOT/.env" ]]; then COMPOSE+=(--env-file "$ROOT/.env"); fi
+if [[ ${AVERS_REHEARSAL:-} == 1 ]]; then
+  COMPOSE+=(-f "$ROOT/db/stand/isolated.yml")
+fi
 
 # Схема Oracle, которую переносим, и схема PostgreSQL, куда кладём её копию «как есть»
 ORA_SCHEMA="${ORA_SCHEMA:-JACK}"
