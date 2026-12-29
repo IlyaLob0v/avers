@@ -17,8 +17,8 @@ jobs:
       - uses: actions/checkout@v6
       - name: Check offline collection and receipt
         run: python3 -B db/stand/test-pilot.py
-      - name: Isolated stand selftest
-        run: python3 db/stand/rehearse.py selftest --work "$RUNNER_TEMP"
+      - name: Prepare isolated stand and run synthetic selftest
+        run: AVERS_WORK="$RUNNER_TEMP" bash db/stand/LINUX.sh prepare
       - name: Stand logs
         if: failure()
         run: |

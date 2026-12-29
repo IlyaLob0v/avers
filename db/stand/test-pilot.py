@@ -1,12 +1,72 @@
 """Synthetic offline tests; no Oracle, Docker, credentials or application data."""
 import hashlib
+import json
 import os
 from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
+from types import SimpleNamespace
 
-from rehearse import digest, verify, ROOT
+from rehearse import compose_config, digest, preflight, verify, GIB, ROOT
+
+
+class LinuxTests(unittest.TestCase):
+    def setUp(self):
+        self.config = {"name": "pilot", "networks": {"default": {"internal": True}},
+                       "services": {s: {"image": s + ":demo"} for s in ("postgres", "oracle-legacy", "ora2pg")}}
+        self.info = {"OSType": "linux", "Architecture": "x86_64", "NCPU": 4,
+                     "MemTotal": 16 * GIB, "DockerRootDir": str(ROOT)}
+        self.running = ""
+        self.free = 90 * GIB
+        self.platform = "linux/amd64"
+        self.pull = self.enter_patch("rehearse.subprocess.run")
+        self.enter_patch("rehearse.subprocess.check_output", side_effect=self.docker)
+        self.enter_patch("rehearse.shutil.disk_usage", side_effect=lambda path: SimpleNamespace(free=self.free))
+
+    def enter_patch(self, name, **kwargs):
+        stub = patch(name, **kwargs)
+        self.addCleanup(stub.stop)
+        return stub.start()
+
+    def docker(self, cmd, **kwargs):
+        if cmd[1] == "info":
+            return json.dumps(self.info)
+        if cmd[1] == "ps":
+            return self.running
+        if cmd[1:3] == ["image", "ls"]:
+            return "" if cmd[-1] == "ora2pg:demo" else "image-id"
+        if cmd[1:3] == ["image", "inspect"]:
+            return self.platform + " sha256:demo"
+        if cmd[1] == "compose":
+            return json.dumps(self.config)
+        self.fail(cmd)
+
+    def test_only_prepare_pulls_missing(self):
+        config = compose_config("pilot", ["docker", "compose"], {})
+        preflight(ROOT, config, {}, False)
+        self.pull.assert_not_called()
+        preflight(ROOT, config, {}, True)
+        self.pull.assert_called_once_with(["docker", "pull", "ora2pg:demo"], check=True)
+
+    def test_reject_unsafe_host(self):
+        for field, value in (("running", "busy"), ("free", 8 * GIB), ("platform", "linux/arm64")):
+            with self.subTest(field=field), patch.object(self, field, value), self.assertRaises(ValueError):
+                preflight(ROOT, self.config, {}, True)
+        for field, value in (("NCPU", 1), ("MemTotal", 4 * GIB), ("Architecture", "arm64")):
+            with self.subTest(field=field), patch.dict(self.info, {field: value}), self.assertRaises(ValueError):
+                preflight(ROOT, self.config, {}, True)
+        self.pull.assert_not_called()
+
+    def test_reject_public_compose(self):
+        self.config["services"]["postgres"]["ports"] = ["5432:5432"]
+        with self.assertRaises(ValueError):
+            compose_config("pilot", ["docker", "compose"], {})
+        del self.config["services"]["postgres"]["ports"]
+        self.config["networks"]["default"]["internal"] = False
+        with self.assertRaises(ValueError):
+            compose_config("pilot", ["docker", "compose"], {})
 
 
 class PackageTests(unittest.TestCase):

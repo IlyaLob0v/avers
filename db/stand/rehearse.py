@@ -73,6 +73,52 @@ def verify(folder, checksum, dbid, destination=None):
     return fields
 
 
+def compose_config(project, compose, opts):
+    config = json.loads(subprocess.check_output(compose + ["config", "--format", "json"], **opts))
+    require(config.get("name") == project and config["networks"]["default"].get("internal") is True and
+            set(config["services"]) == {"postgres", "oracle-legacy", "ora2pg"} and
+            all(not s.get("ports") and not s.get("network_mode") for s in config["services"].values()),
+            "Нет изоляции сети. Запуск отменён.")
+    return config
+
+
+def preflight(base, config, opts, prepare):
+    def docker(*cmd):
+        return subprocess.check_output(["docker", *cmd], text=True, **opts).strip()
+
+    info = json.loads(docker("info", "--format", "{{json .}}"))
+    require(info["OSType"] == "linux" and info["Architecture"] in ("x86_64", "amd64"),
+            "Нужен Docker на Linux x86-64.")
+    cpu, ram = info["NCPU"], info["MemTotal"] / GIB
+    print(f"Docker Linux x86-64, процессоров {cpu}, память {ram:.1f} ГиБ. Сеть изолирована, порты закрыты.")
+    root = Path(info["DockerRootDir"])
+    work_free = shutil.disk_usage(base).free / GIB
+    docker_free = shutil.disk_usage(root).free / GIB
+    shared = base.stat().st_dev == root.stat().st_dev
+    print(f"Свободно для работы {work_free:.1f} ГиБ, для Docker {docker_free:.1f} ГиБ. "
+          + ("Один раздел, объёмы не складываются." if shared else "Разные разделы."))
+    if cpu < 4 or ram < 15 or (work_free < 80 if shared else work_free < 40 or docker_free < 40):
+        print("Ниже ориентира для полной репетиции. Проверьте ресурсы до получения JACK.")
+    require(cpu >= 2 and ram >= 5 and min(work_free, docker_free) >= 12,
+            "Для учебного запуска выделите хотя бы 2 процессора, 6 ГиБ памяти и 12 ГиБ свободного места.")
+    require(not docker("ps", "-q"), "Есть работающие контейнеры. Выделите отдельный стенд, чужие службы не останавливайте.")
+    missing = []
+    for service in config["services"].values():
+        image = service["image"]
+        inspect = ["image", "inspect", "--format", "{{.Os}}/{{.Architecture}} {{.Id}}", image]
+        if not docker("image", "ls", "--quiet", "--no-trunc", image):
+            if not prepare:
+                missing.append(image)
+                continue
+            subprocess.run(["docker", "pull", image], check=True, **opts)
+        details = docker(*inspect)
+        require(details.startswith("linux/amd64 "), "Неверная платформа образа " + image)
+        print(image, details)
+    if missing:
+        print("Требуется загрузить:", ", ".join(missing))
+    print("Проверка среды завершена. Для подтверждения нужен учебный прогон.")
+
+
 def run_stand(args):
     require(sys.platform.startswith("linux"), "Стенд запускается на отдельном Linux-компьютере. На Windows используйте verify.")
     require(shutil.which("docker") and shutil.which("bash"), "Нужны Docker с Compose и Bash.")
@@ -80,11 +126,23 @@ def run_stand(args):
             "Нужен локальный Docker без внешнего контекста и переопределений Compose.")
     ctx = subprocess.check_output(["docker", "context", "inspect", "--format", "{{.Endpoints.docker.Host}}"], text=True)
     require(ctx.strip().startswith("unix:///"), "Разрешён только локальный сокет Docker.")
-    demo = args.action == "selftest"
+    demo = args.action != "trial"
     required = 12 * GIB if demo else 32 * GIB + (args.package / "jack.dmp").stat().st_size
     base = args.work.resolve()
     require(base.is_dir() and shutil.disk_usage(base).free >= required, "Проверьте рабочую папку и свободное место.")
     os.umask(0o077)
+    project = "avers_pilot_" + secrets.token_hex(8)
+    env = {k: os.environ[k] for k in ("HOME", "PATH", "LANG", "USER", "DOCKER_CONFIG") if k in os.environ}
+    env.update(COMPOSE_PROJECT_NAME=project, AVERS_REHEARSAL="1", ORA_SCHEMA="JACK", PG_SCHEMA="legacy")
+    compose = ["docker", "compose", "-f", "db/docker-compose.yml", "--profile", "legacy",
+               "-f", "db/stand/isolated.yml", "--env-file"]
+    if args.action in ("check", "prepare"):
+        opts = dict(cwd=ROOT, env=env)
+        config = compose_config(project, compose + [os.devnull], opts)
+        preflight(base, config, opts, args.action == "prepare")
+        if args.action == "check":
+            return
+        require(shutil.disk_usage(base).free >= required, "Недостаточно места после загрузки образов.")
     work = Path(tempfile.mkdtemp(prefix="avers-pilot-", dir=str(base)))
     print("Закрытая папка прогона:", work, flush=True)
     db = work / "db"
@@ -105,17 +163,11 @@ def run_stand(args):
         path.chmod(0o755 if path.is_dir() else 0o644)
     for path in (db / "stand").rglob("*"):
         path.chmod(0o755 if path.is_dir() else 0o644)
-    project = "avers_pilot_" + secrets.token_hex(8)
-    env = {k: os.environ[k] for k in ("HOME", "PATH", "LANG", "USER", "DOCKER_CONFIG") if k in os.environ}
-    env.update(COMPOSE_PROJECT_NAME=project, AVERS_REHEARSAL="1", ORA_SCHEMA="JACK", PG_SCHEMA="legacy")
     (work / ".env").write_text("PG_PASSWORD=Pg9" + secrets.token_hex(12) + "\nORA_PASSWORD=Or9" +
                                secrets.token_hex(12) + "\n", encoding="ascii")
-    compose = ["docker", "compose", "-f", "db/docker-compose.yml", "--profile", "legacy", "--env-file", ".env",
-               "-f", "db/stand/isolated.yml"]
+    compose.append(".env")
     opts = dict(cwd=work, env=env)
-    config = json.loads(subprocess.check_output(compose + ["config", "--format", "json"], **opts))
-    require(config.get("name") == project and config["networks"]["default"].get("internal") and
-            all(not s.get("ports") for s in config["services"].values()), "Нет изоляции сети. Запуск отменён.")
+    config = compose_config(project, compose, opts)
     if not demo:
         for service in config["services"].values():
             subprocess.run(["docker", "image", "inspect", service["image"]], stdout=subprocess.DEVNULL,
@@ -184,16 +236,18 @@ exit success
 
 def main():
     parser = argparse.ArgumentParser(description="Аверс: приём комплекта JACK и репетиция")
-    parser.add_argument("action", choices=("verify", "selftest", "trial"))
+    parser.add_argument("action", choices=("verify", "check", "prepare", "selftest", "trial"))
     parser.add_argument("package", nargs="?", type=Path)
     parser.add_argument("--dbid")
     parser.add_argument("--checksum")
     parser.add_argument("--work", type=Path, default=Path.cwd())
     args = parser.parse_args()
-    if args.action != "selftest":
+    if args.action in ("verify", "trial"):
         require(args.package, "Укажите путь к папке package.")
         args.dbid = args.dbid or input("DBID от администратора: ").strip()
         args.checksum = args.checksum or input("SHA-256 списка от администратора: ").strip()
+    else:
+        require(not (args.package or args.dbid or args.checksum), "Для учебной проверки данные JACK не нужны.")
     if args.action == "verify":
         verify(args.package, args.checksum, args.dbid)
     else:
