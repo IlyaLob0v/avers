@@ -48,12 +48,56 @@ public sealed class JackTransferTests : IAsyncLifetime
         while (await reader.ReadAsync())
             rows[reader.GetString(0)] = (reader.IsDBNull(1) ? null : reader.GetDecimal(1), reader.IsDBNull(2) ? null : reader.GetDecimal(2), reader.GetString(3));
         Assert.DoesNotContain(rows.Values, r => r.Status == "РАСХОЖДЕНИЕ");
+        Assert.Equal(0m, rows["Расхождения в карточках абонентов"].Avers);
         Assert.Equal((3m, 3m), (rows["Абоненты (без пустых)"].Jack!.Value, rows["Абоненты (без пустых)"].Avers!.Value));
         Assert.Equal(1705m, rows["Долг всех абонентов, сумма"].Avers);
         Assert.Equal(1m, rows["Пустые абоненты для заявок на дом (не переносятся)"].Jack);
         Assert.Equal(1m, rows["Проверки подключения без заявки (не переносятся)"].Jack);
         Assert.Equal(1m, rows["Оплаты до 1998 года (сохранены в исходном архиве), штук"].Jack);
         Assert.Equal(0m, rows["Расхождения в исходных операциях по PAYID"].Avers);
+    }
+
+    [PostgresFact]
+    public async Task Check_RejectsSwappedApartmentsEvenWhenFinancialTotalsMatch()
+    {
+        await RunAsync("check.sql");
+        await ExecuteAsync("""
+            UPDATE "Subscribers" SET "Apartment" = CASE "Id" WHEN 1001 THEN '13' ELSE '12' END
+             WHERE "Id" IN (1001, 1002)
+            """);
+        var swapped = await CardIdsAsync("SELECT subscriber_id FROM recon.card_mismatches ORDER BY 1");
+        Assert.Equal([1001, 1002], swapped);
+        var error = await Assert.ThrowsAsync<PostgresException>(() => RunAsync("check.sql"));
+        Assert.Contains("есть расхождения", error.MessageText);
+    }
+
+    [PostgresFact]
+    public async Task Check_AdsSampleIsStableAndExcludesEmptyCards()
+    {
+        await RunAsync("check.sql");
+        const string query = "SELECT subscriber_id FROM recon.ads_sample ORDER BY 1";
+        var small = await CardIdsAsync(query);
+        Assert.Equal([1001, 1002, 1003], small);
+        await ExecuteAsync("""
+            INSERT INTO legacy.physpers (physicalpersonid, surname, buildingid, flatno)
+            SELECT i, 'Тест', 100, i - 2000 FROM generate_series(2001, 2100) i
+            """);
+        var ids = await CardIdsAsync(query);
+        Assert.Equal(50, ids.Distinct().Count());
+        Assert.DoesNotContain(1004, ids);
+        Assert.Equal(ids, await CardIdsAsync(query));
+        Assert.Equal(100, (await CardIdsAsync("SELECT subscriber_id FROM recon.card_mismatches")).Length);
+    }
+
+    private async Task<int[]> CardIdsAsync(string query)
+    {
+        await using var connection = await OpenAsync();
+        await using var command = new NpgsqlCommand(query, connection);
+        await using var reader = await command.ExecuteReaderAsync();
+        var ids = new List<int>();
+        while (await reader.ReadAsync())
+            ids.Add(reader.GetInt32(0));
+        return ids.ToArray();
     }
 
     [PostgresFact]

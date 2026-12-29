@@ -18,9 +18,36 @@ create table recon.transfer_check (
 drop table if exists pg_temp.subscriber_ids;
 create temp table subscriber_ids as select "Id" as id from "Subscribers";
 
+-- Число абонентов и баланс не выявляют перепутанные квартиры или подмену карточки без оплат.
+-- В закрытом списке расхождений только ключи, в отчёте только количество.
+create or replace view recon.card_mismatches as
+with expected as (
+    select p.* from legacy.physpers p
+     where not exists (select from legacy.avers_empty_client e where e.physicalpersonid = p.physicalpersonid)
+)
+select coalesce(p.physicalpersonid, s."Id") as subscriber_id
+  from expected p full join public."Subscribers" s on s."Id" = p.physicalpersonid
+ where p.physicalpersonid is null or s."Id" is null
+    or (s."Account", s."HouseId", s."Apartment", s."Section", s."InnerCode",
+        s."LastName", s."FirstName", s."Patronymic", s."Phone")
+       is distinct from
+       (p.physicalpersonid::text, p.buildingid, p.flatno::text, coalesce(nullif(p.section, 0)::text, ''),
+        coalesce(trim(p.inventno), ''), coalesce(trim(p.surname), ''), coalesce(trim(p.name), ''),
+        coalesce(trim(p.patronymicname), ''), coalesce(trim(p.phone), ''));
+
+-- Псевдослучайный порядок ключей даёт одну и ту же выборку на неизменной копии.
+-- Берём ключи из источника, чтобы пропавшая при переносе карточка не выпала из отбора.
+create or replace view recon.ads_sample as
+select p.physicalpersonid as subscriber_id
+  from legacy.physpers p
+ where not exists (select from legacy.avers_empty_client e where e.physicalpersonid = p.physicalpersonid)
+ order by md5('avers-ads:' || p.physicalpersonid::text) collate "C", p.physicalpersonid
+ limit 50;
+
 insert into recon.transfer_check (title, jack, avers, status)
 select title, jack, avers, case when jack = avers then 'совпадает' else 'РАСХОЖДЕНИЕ' end
   from (values
+    ('Расхождения в карточках абонентов', 0, (select count(*) from recon.card_mismatches)),
     ('Улицы', (select count(*) from legacy.streets), (select count(*) from "Streets")),
     ('Дома', (select count(*) from legacy.building), (select count(*) from "Houses")),
     ('Абоненты (без пустых)',
