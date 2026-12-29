@@ -24,6 +24,8 @@ jobs:
         run: node --test tests/map-search.test.cjs
       - name: Map address import tests
         run: python -B -m unittest discover -s tests -p test_map_building_addresses.py
+      - name: Legacy DBF header inventory tests
+        run: python -B -m unittest discover -s tests -p test_importpay_inventory.py
       - name: Restore
         if: hashFiles('Avers.sln') != ''
         run: dotnet restore Avers.sln
