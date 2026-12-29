@@ -2,6 +2,7 @@
 import argparse
 from collections import Counter
 import hashlib
+import json
 import os
 from pathlib import Path
 import re
@@ -72,7 +73,42 @@ def linked(path):
     return stat.S_ISLNK(info.st_mode) or bool(getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT)
 
 
-def inventory(root):
+def load_rules(path):
+    # Правила предприятия поставляются с локальным комплектом, отдельно от исходного кода.
+    if not path.exists():
+        return []
+    if linked(path) or not path.is_file() or path.stat().st_size > 65536:
+        raise ValueError("invalid rules")
+    rules = json.loads(path.read_bytes())
+    if not isinstance(rules, list) or not rules:
+        raise ValueError("invalid rules")
+    for row in rules:
+        if not isinstance(row, list) or len(row) != 4:
+            raise ValueError("invalid rule")
+        folder, mode, marker, number = row
+        if not (isinstance(folder, str) and re.fullmatch(r"[a-z0-9_]+(/[a-z0-9_]+)*", folder)
+                and mode in ("prefix", "contains", "default") and isinstance(marker, str)
+                and bool(marker) == (mode != "default") and type(number) is int and 1 <= number <= 35):
+            raise ValueError("invalid rule")
+    return rules
+
+
+def routes_for(path, rules):
+    # Не используем случайное совпадение в имени родительского каталога как маску файла.
+    folders = "/" + path.absolute().parent.as_posix().casefold().strip("/") + "/"
+    name = path.name.casefold()
+    matches, defaults = {}, {}
+    for folder, mode, marker, number in rules:
+        if "/" + folder + "/" not in folders:
+            continue
+        if mode == "default":
+            defaults.setdefault(folder, set()).add(number)
+        elif (name.startswith(marker.casefold()) if mode == "prefix" else marker.casefold() in name):
+            matches.setdefault(folder, set()).add(number)
+    return tuple(sorted({n for f in matches.keys() | defaults.keys() for n in (matches.get(f) or defaults[f])}))
+
+
+def inventory(root, rules=()):
     groups, problems = Counter(), Counter()
 
     def unreadable(_):
@@ -97,7 +133,8 @@ def inventory(root):
                 if linked(path) or not path.is_file():
                     raise ValueError("пропущена ссылка или специальный файл")
                 with path.open("rb", buffering=0) as stream:
-                    groups[inspect_header(stream, os.fstat(stream.fileno()).st_size)] += 1
+                    signature, candidates = inspect_header(stream, os.fstat(stream.fileno()).st_size)
+                    groups[signature, candidates, routes_for(path, rules)] += 1
             except OSError:
                 problems["файл недоступен"] += 1
             except ValueError as error:
@@ -109,17 +146,31 @@ def main():
     parser = argparse.ArgumentParser(description="Аверс. Инвентаризация заголовков DBF без импорта")
     parser.add_argument("folder", type=Path)
     try:
-        groups, problems = inventory(parser.parse_args().folder)
+        rules = load_rules(Path(__file__).with_name("routes.local.json"))
+    except (OSError, ValueError, RecursionError):
+        sys.exit("Ошибка правил ImportPay. Распакуйте проверенный комплект заново.")
+    try:
+        groups, problems = inventory(parser.parse_args().folder, rules)
     except (OSError, ValueError):
         sys.exit("Не удалось открыть папку. Проверьте путь и права.")
     print("Проверены только заголовки DBF. Суммы, записи и назначение полей не проверялись.")
-    print(f"Прочитано файлов: {groups.total()}. Вариантов структуры: {len(groups)}.")
-    for (signature, candidates), count in sorted(groups.items()):
+    print(f"Прочитано файлов: {groups.total()}. Вариантов структуры: {len({key[0] for key in groups})}.")
+    if not rules:
+        print("Проверены только поля. Локальные правила имён не подключены.")
+    conflicts = 0
+    for (signature, candidates, routes), count in sorted(groups.items()):
         status = "нет соответствий" if not candidates else "возможные шаблоны " + ", ".join(map(str, candidates))
+        if routes:
+            status += "   по имени " + ", ".join(map(str, routes))
+            if len(routes) > 1 or routes[0] not in candidates:
+                status += "   ПРОВЕРИТЬ: несколько правил" if len(routes) > 1 else "   ПРОВЕРИТЬ: не хватает полей"
+                conflicts += count
+        elif rules:
+            status += "   нет правила имени"
         print(f"{signature}   файлов {count}   {status}")
     for issue, count in sorted(problems.items()):
         print(f"Пропущено: {count} — {issue}")
-    if not groups or problems or any(not ids for _, ids in groups):
+    if not groups or problems or conflicts or any(not ids for _, ids, _ in groups):
         sys.exit(2)
 
 
