@@ -468,8 +468,6 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>План устранения неисправности на паспорте дома, дд.мм.гггг.</summary>
     [ObservableProperty] private string _editFaultFix = "";
 
-    partial void OnFindApartmentChanged(string value) => TicketsScreen.ClearRepeatCallTickets();
-
     private void OnSelectedHouseChanged(House? value)
     {
         _ = LoadReaderTicketsAsync();

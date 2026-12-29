@@ -29,10 +29,10 @@
               <RadioButton Content="Фамилии" IsChecked="{Binding SearchMode, Mode=OneWay, Converter={x:Static ctl:Is.Equal}, ConverterParameter={x:Static d:SearchMode.Surname}}" Command="{Binding SetSearchCommand}" CommandParameter="{x:Static d:SearchMode.Surname}" />
               <RadioButton Content="Телефону" IsChecked="{Binding SearchMode, Mode=OneWay, Converter={x:Static ctl:Is.Equal}, ConverterParameter={x:Static d:SearchMode.Phone}}" Command="{Binding SetSearchCommand}" CommandParameter="{x:Static d:SearchMode.Phone}" />
             </WrapPanel>
-            <Grid ColumnDefinitions="*,120,110,110" IsVisible="{Binding SearchByAddress}">
+            <Grid x:Name="AddressFields" ColumnDefinitions="*,120,110,110" IsVisible="{Binding SearchByAddress}">
               <StackPanel Margin="0,0,8,0">
                 <TextBlock Classes="hint" Text="Улица" />
-                <AutoCompleteBox Text="{Binding FindStreet}" ItemsSource="{Binding FindStreetSuggestions}"
+                <AutoCompleteBox x:Name="SearchStreet" Text="{Binding FindStreet}" ItemsSource="{Binding FindStreetSuggestions}"
                                  MinimumPrefixLength="1" FilterMode="Contains" IsTextCompletionEnabled="False"
                                  AutomationProperties.Name="Улица для поиска абонента" />
               </StackPanel>
@@ -51,7 +51,7 @@
                 <TextBox Text="{Binding FindApartment}" AutomationProperties.Name="Квартира для поиска абонента" />
               </StackPanel>
             </Grid>
-            <TextBox Text="{Binding FindQuery}" PlaceholderText="Счёт, внутренний код, фамилия или телефон"
+            <TextBox x:Name="SearchText" Text="{Binding FindQuery}" PlaceholderText="Счёт, внутренний код, фамилия или телефон"
                      IsVisible="{Binding !SearchByAddress}" AutomationProperties.Name="Поиск абонента по счёту, фамилии или телефону" />
             <Button Classes="primary" Content="Найти" Command="{Binding FindCommand}" HorizontalAlignment="Left" />
           </StackPanel>
@@ -91,7 +91,7 @@
       <StackPanel x:Name="SubscriberWorkspace" IsVisible="{Binding HasSelectedSubscriber}" Spacing="10">
         <Border Classes="toolbar">
           <WrapPanel>
-            <Button Content="Новый поиск" Command="{Binding ShowSubscriberSearchCommand}" />
+            <Button Content="Новый поиск" Command="{Binding ShowSubscriberSearchCommand}" ToolTip.Tip="Новый поиск абонента (Ctrl+F)" />
             <Button Content="Дом абонента" Command="{Binding OpenSubscriberHouseCommand}" IsVisible="{Binding CanOpenSubscriberHouse}" />
             <Button Content="Карточка абонента" Command="{Binding GoCommand}" CommandParameter="{x:Static d:AppModule.Subscriber}" />
           </WrapPanel>

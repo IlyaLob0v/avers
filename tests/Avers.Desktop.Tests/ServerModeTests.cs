@@ -273,6 +273,33 @@ public sealed class ServerModeTests : IAsyncDisposable
     }
 
     [AvaloniaTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Find_EditDuringSearch_DiscardsOldCardOrList(bool single)
+    {
+        using var delay = new ResponseDelayHandler(_server.Server.CreateHandler(), "/api/subscribers");
+        using var client = new HttpClient(delay) { BaseAddress = new Uri("http://localhost/") };
+        var vm = await SignIn("orlov", client);
+        vm.SearchMode = single ? SearchMode.Account : SearchMode.Address;
+        vm.FindStreet = DemoSeeder.StartStreet;
+        vm.FindHouse = DemoSeeder.StartHouse;
+        vm.FindQuery = DemoSeeder.StartAccount;
+        vm.FindSection = vm.FindApartment = "";
+        delay.PauseNext();
+        var search = vm.FindCommand.ExecuteAsync(null);
+        try
+        {
+            await delay.ResponseReady.Task.WaitAsync(TimeSpan.FromSeconds(15), TestContext.Current.CancellationToken);
+            if (single) vm.FindQuery = "999999";
+            else vm.FindApartment = "999";
+        }
+        finally { delay.Release(); }
+        await search;
+        Assert.Null(vm.SelectedSubscriber);
+        Assert.Empty(vm.SearchMatches);
+    }
+
+    [AvaloniaTheory]
     [InlineData(true, AppModule.Desktop)]
     [InlineData(false, AppModule.Abon)]
     [InlineData(false, AppModule.Contract)]

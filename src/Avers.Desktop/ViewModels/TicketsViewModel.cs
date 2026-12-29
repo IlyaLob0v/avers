@@ -135,7 +135,16 @@ public sealed partial class TicketsViewModel(MainViewModel shell) : ObservableOb
         ClearRepeatCallTickets();
     }
 
-    partial void OnNewTicketApartmentChanged(string value) => ClearRepeatCallTickets();
+    partial void OnNewTicketApartmentChanged(string value) => NewTicketAddressChanged();
+    partial void OnNewTicketSectionChanged(string value) => NewTicketAddressChanged();
+
+    private void NewTicketAddressChanged()
+    {
+        if (_newTicketBaseline is { } original && NewTicketPhone == original.Phone &&
+            (NewTicketApartment.Trim() != original.Apartment.Trim() || NewTicketSection.Trim() != original.Section.Trim()))
+            NewTicketPhone = "";
+        ClearRepeatCallTickets();
+    }
 
     [RelayCommand]
     private void ShowNewTicket()
@@ -560,7 +569,13 @@ public sealed partial class TicketsViewModel(MainViewModel shell) : ObservableOb
     private async Task CheckRepeatCall()
     {
         var house = IsNewTicketOpen ? NewTicketHouse : shell.SelectedHouse;
-        if (!CanAcceptTickets || house is null) return;
+        if (!CanAcceptTickets) return;
+        if (house is null)
+        {
+            ClearRepeatCallTickets();
+            RepeatCallStatus = "Выберите улицу и дом для проверки открытых заявок.";
+            return;
+        }
         var apartment = IsNewTicketOpen ? NewTicketApartment.Trim() : ScopeApartment.Trim();
 
         ClearRepeatCallTickets();
