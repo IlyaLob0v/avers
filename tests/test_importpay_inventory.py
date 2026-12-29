@@ -1,12 +1,14 @@
 from io import BytesIO
+import json
 from pathlib import Path
+import shutil
 import struct
 import subprocess
 import sys
 import tempfile
 import unittest
 
-from db.legacy.importpay.inventory import GROUPS, inspect_header, inventory
+from db.legacy.importpay.inventory import GROUPS, inspect_header, inventory, load_rules, routes_for
 
 
 def sample(columns):
@@ -23,6 +25,33 @@ def sample(columns):
 
 
 class ImportPayTests(unittest.TestCase):
+    def test_folder_boundaries_and_filename_override(self):
+        rules = [("bank/branch", "default", "", 1), ("bank/branch", "prefix", "alt_", 35),
+                 ("bank/branch", "contains", "_special", 8)]
+        self.assertEqual((1,), routes_for(Path("bank/branch/alt_folder/report.dbf"), rules))
+        self.assertEqual((35,), routes_for(Path("BANK/BRANCH/ALT_REPORT.DBF"), rules))
+        self.assertEqual((8, 35), routes_for(Path("bank/branch/alt_special.dbf"), rules))
+        self.assertEqual((), routes_for(Path("bank/branch-old/alt_report.dbf"), rules))
+
+    def test_path_conflict_does_not_expose_filename(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            script = root / "inventory.py"
+            shutil.copyfile(Path(__file__).resolve().parents[1] / "db/legacy/importpay/inventory.py", script)
+            rules = root / "routes.local.json"
+            rules.write_text(json.dumps([["bank", "prefix", "private", 4]]))
+            bank = root / "bank"
+            bank.mkdir()
+            (bank / "private.dbf").write_bytes(sample("LS DAT PERIOD IDEN SUMM6") + b" " * 61)
+            run = subprocess.run([sys.executable, "-I", "-B", "-X", "utf8", str(script), folder],
+                                 capture_output=True, timeout=15)
+            self.assertEqual(2, run.returncode)
+            self.assertIn("не хватает полей", run.stdout.decode("utf8"))
+            self.assertNotIn(b"private", run.stdout + run.stderr)
+            rules.write_text(json.dumps([["bank", "prefix", "", 999]]))
+            with self.assertRaises(ValueError):
+                load_rules(rules)
+
     def test_all_profiles_without_access_to_records(self):
         self.assertEqual(list(range(1, 36)), sorted(n for ids in GROUPS for n in ids))
         for ids, columns in GROUPS.items():
