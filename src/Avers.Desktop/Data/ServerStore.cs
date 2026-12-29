@@ -32,6 +32,21 @@ public sealed class ServerStore(HttpClient http, string? pendingDirectory = null
 
     public string Title => $"сервер {http.BaseAddress?.Authority}";
 
+    public async Task<string?> GetServerBuildAsync(CancellationToken ct)
+    {
+        using var response = await Send(() => http.GetAsync("api/desktop/build", ct)).ConfigureAwait(false);
+        if (response.StatusCode == HttpStatusCode.NotFound) return null;
+        await EnsureSuccess(response).ConfigureAwait(false);
+        try
+        {
+            return await response.Content.ReadFromJsonAsync<string>(Json, ct).ConfigureAwait(false);
+        }
+        catch (Exception e) when (e is JsonException or NotSupportedException)
+        {
+            throw new StoreException("Не удалось прочитать версию сервера.");
+        }
+    }
+
     public DateOnly Today => DateOnly.FromDateTime(DateTime.Now);
 
     public IReadOnlyList<AppUser> LoginUsers() => [];

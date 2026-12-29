@@ -663,6 +663,7 @@ public class ShellTests
         app.Pump();
 
         Assert.StartsWith("Версия ", about.FindControl<TextBlock>("VersionText")!.Text);
+        Assert.False(about.FindControl<TextBlock>("ServerBuildText")!.IsEffectivelyVisible);
         Assert.NotNull(about.Icon);
         Assert.NotNull(about.CaptureRenderedFrame());
         about.Close();

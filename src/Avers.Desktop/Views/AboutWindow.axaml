@@ -15,6 +15,10 @@
       </StackPanel>
     </StackPanel>
     <TextBlock x:Name="VersionText" />
+    <StackPanel IsVisible="{Binding IsShared}" Spacing="4" MaxWidth="420" HorizontalAlignment="Left">
+      <TextBlock x:Name="ServerBuildText" Text="Проверяем сборку сервера…" TextWrapping="Wrap" />
+      <TextBlock x:Name="BuildStatus" FontWeight="SemiBold" TextWrapping="Wrap" />
+    </StackPanel>
     <TextBlock Text="{Binding StoreTitle, StringFormat='База: {0}'}" />
     <TextBlock Text="{Binding UserLine, StringFormat='Пользователь: {0}'}" />
     <Button Classes="primary" Content="Закрыть" IsDefault="True" IsCancel="True" HorizontalAlignment="Right"

@@ -12,6 +12,7 @@ public interface IAversStore
 {
     /// <summary>Общая база на сервере: логин вводят руками, списка пользователей нет.</summary>
     bool IsShared { get; }
+    Task<string?> GetServerBuildAsync(CancellationToken ct) => Task.FromResult<string?>(null);
     PaymentJournal? PaymentJournal => null;
 
     /// <summary>Подпись на экране входа: где лежат данные.</summary>
