@@ -1,0 +1,9 @@
+# Только для отдельного проекта репетиции. Не публикуем порты даже на loopback.
+services:
+  postgres:
+    ports: !reset []
+  oracle-legacy:
+    ports: !reset []
+networks:
+  default:
+    internal: true

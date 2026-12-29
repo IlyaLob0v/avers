@@ -15,11 +15,13 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v6
-      - name: Stand selftest
-        run: bash db/stand/stand.sh selftest
+      - name: Check offline collection and receipt
+        run: python3 -B db/stand/test-pilot.py
+      - name: Isolated stand selftest
+        run: python3 db/stand/rehearse.py selftest --work "$RUNNER_TEMP"
       - name: Stand logs
         if: failure()
-        run: docker compose -f db/docker-compose.yml --profile legacy logs --tail 200
-      - name: Stop stand
-        if: always()
-        run: docker compose -f db/docker-compose.yml --profile legacy down -v
+        run: |
+          for log in "$RUNNER_TEMP"/avers-pilot-*/*.log; do
+            [ -f "$log" ] && tail -n 40 "$log"
+          done
