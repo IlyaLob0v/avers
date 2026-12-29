@@ -13,6 +13,14 @@ public partial class DispView : UserControl
     public DispView()
     {
         InitializeComponent();
+        KeyDown += (_, e) =>
+        {
+            if (e.Handled || e.Key != Key.F || e.KeyModifiers != KeyModifiers.Control ||
+                !JournalSearch.IsEffectivelyVisible || !JournalSearch.Focus()) return;
+            JournalSearch.SelectAll();
+            JournalSearch.BringIntoView();
+            e.Handled = true;
+        };
         // Оставляем место для заголовков и как минимум двух строк журнала.
         SizeChanged += (_, e) =>
         {

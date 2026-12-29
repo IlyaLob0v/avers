@@ -126,7 +126,11 @@
             </StackPanel>
             <StackPanel Classes="f"><TextBlock Text="Вид" /><ComboBox Classes="cell" Width="135" ItemsSource="{Binding TicketKinds}" SelectedItem="{Binding KindFilter}" /></StackPanel>
             <StackPanel Classes="f"><TextBlock Text="Состояние" /><ComboBox Classes="cell" Width="125" ItemsSource="{Binding TicketStatuses}" SelectedItem="{Binding StatusFilter}" /></StackPanel>
-            <StackPanel Classes="f"><TextBlock Text="Поиск: №, фамилия, неисправность, механик" /><TextBox Classes="cell" MinWidth="240" Text="{Binding TicketSearch}" /></StackPanel>
+            <StackPanel Classes="f">
+              <TextBlock Text="Поиск: №, фамилия, неисправность, механик" />
+              <TextBox x:Name="JournalSearch" Classes="cell" MinWidth="240" Text="{Binding TicketSearch}"
+                       AutomationProperties.Name="Поиск по журналу заявок" PlaceholderText="Поиск по журналу (Ctrl+F)" />
+            </StackPanel>
           </WrapPanel>
           <WrapPanel VerticalAlignment="Center">
             <StackPanel Classes="f"><TextBlock Text="Период с" /><CalendarDatePicker Width="110" SelectedDate="{Binding TicketFrom}" /></StackPanel>

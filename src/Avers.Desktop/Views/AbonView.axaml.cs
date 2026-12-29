@@ -1,5 +1,7 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Avers.Desktop.Data;
 using Avers.Desktop.ViewModels;
@@ -11,6 +13,36 @@ public partial class AbonView : UserControl
     public AbonView()
     {
         InitializeComponent();
+        Loaded += (_, _) => FocusSearch();
+        SubscriberSearch.PropertyChanged += OnSearchVisibilityChanged;
+        AddressFields.PropertyChanged += OnSearchVisibilityChanged;
+        SubscriberSearch.AddHandler(Button.ClickEvent, (_, e) =>
+        {
+            if (e.Source is RadioButton) FocusSearch();
+        });
+        KeyDown += (_, e) =>
+        {
+            if (e.Handled || e.Key != Key.F || e.KeyModifiers != KeyModifiers.Control ||
+                DataContext is not MainViewModel vm) return;
+            if (vm.HasSelectedSubscriber) vm.ShowSubscriberSearchCommand.Execute(null);
+            else FocusSearch();
+            e.Handled = true;
+        };
+    }
+
+    private void OnSearchVisibilityChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+    {
+        if (e.Property == IsVisibleProperty) FocusSearch();
+    }
+
+    private void FocusSearch()
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (!IsLoaded || !SubscriberSearch.IsEffectivelyVisible) return;
+            if (AddressFields.IsVisible) SearchStreet.Focus();
+            else if (SearchText.Focus()) SearchText.SelectAll();
+        }, DispatcherPriority.Loaded);
     }
 
     private void OnSearchKeyDown(object? sender, KeyEventArgs e)

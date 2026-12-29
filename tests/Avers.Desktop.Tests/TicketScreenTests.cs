@@ -1,6 +1,8 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
+using Avalonia.Input;
 using Avalonia.VisualTree;
 using Avers.Data;
 using Avers.Domain;
@@ -10,6 +12,57 @@ namespace Avers.Desktop.Tests;
 public class TicketScreenTests
 {
     private static readonly DateOnly Today = Avers.Data.DemoSeeder.WorkDate;
+
+    [AvaloniaFact]
+    public void Journal_FindShortcutReplacesQueryButLeavesNewTicketAlone()
+    {
+        using var app = new DesktopApp("sokolova");
+        app.Window.Width = 1000;
+        app.Window.Height = 540;
+        app.Go(AppModule.Disp);
+        var screen = app.Vm.TicketsScreen;
+        var nodes = app.Window.GetVisualDescendants().ToList();
+        var search = nodes.OfType<TextBox>().Single(b => b.Name == "JournalSearch");
+        screen.TicketSearch = "старое";
+        app.Pump();
+        nodes.OfType<Button>().Single(b => b.Command == screen.ShowNewTicketCommand).Focus();
+        void Find()
+        {
+            app.Window.KeyPress(Key.F, RawInputModifiers.Control, PhysicalKey.F, null);
+            app.Window.KeyRelease(Key.F, RawInputModifiers.Control, PhysicalKey.F, null);
+            app.Pump();
+        }
+        Find();
+        Assert.True(search.IsFocused);
+        app.Window.KeyTextInput("антенна");
+        app.Pump();
+        Assert.Equal("антенна", screen.TicketSearch);
+        screen.ShowNewTicketCommand.Execute(null);
+        app.Pump();
+        var fault = app.Window.GetVisualDescendants().OfType<TextBox>().Single(b => b.Name == "NewTicketFault");
+        Assert.True(fault.Focus());
+        Find();
+        Assert.True(fault.IsFocused);
+        Assert.True(screen.IsNewTicketOpen);
+    }
+
+    [AvaloniaFact]
+    public async Task NewTicket_ChangingApartmentDropsOnlyPrefilledPhone()
+    {
+        using var app = new DesktopApp("sokolova");
+        app.Go(AppModule.Disp);
+        var screen = app.Vm.TicketsScreen;
+        screen.ShowNewTicketCommand.Execute(null);
+        Assert.False(string.IsNullOrWhiteSpace(screen.NewTicketPhone));
+        screen.NewTicketApartment = "999";
+        Assert.Empty(screen.NewTicketPhone);
+        screen.NewTicketPhone = "8-913-111-22-33";
+        screen.NewTicketSection = "2";
+        Assert.Equal("8-913-111-22-33", screen.NewTicketPhone);
+        screen.NewTicketHouse = null;
+        await screen.CheckRepeatCallCommand.ExecuteAsync(null);
+        Assert.Contains("дом", screen.RepeatCallStatus);
+    }
 
     [AvaloniaTheory]
     [InlineData(1000, 540)]
