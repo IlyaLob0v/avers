@@ -13,6 +13,123 @@ public class TicketScreenTests
 {
     private static readonly DateOnly Today = Avers.Data.DemoSeeder.WorkDate;
 
+    [AvaloniaTheory]
+    [InlineData(AppModule.Subscriber)]
+    [InlineData(AppModule.Abon)]
+    public void NewSubscriberTicket_OpensFormForCurrentAccount(AppModule origin)
+    {
+        using var app = new DesktopApp("sokolova");
+        app.Go(AppModule.Disp);
+        app.Vm.TicketsScreen.ShowNewTicketCommand.Execute(null);
+        app.Go(origin);
+        Assert.False(app.Vm.TicketsScreen.IsNewTicketOpen);
+        var subscriber = app.Vm.SelectedSubscriber!;
+        var screen = app.Vm.TicketsScreen;
+        var create = app.Window.GetVisualDescendants().OfType<Button>()
+            .Single(b => b.IsEffectivelyVisible && b.Command == screen.NewSubscriberTicketCommand);
+        create.Command!.Execute(null);
+        app.Pump();
+        Assert.Equal(AppModule.Disp, app.Vm.Module);
+        Assert.True(screen.IsNewTicketOpen);
+        Assert.Equal(subscriber.HouseId, screen.NewTicketHouse?.Id);
+        Assert.Equal(subscriber.Apartment, screen.NewTicketApartment);
+        Assert.Equal(subscriber.Phone, screen.NewTicketPhone);
+        screen.NewTicketFault = "По просьбе жильца.";
+        var jobs = app.Window.GetVisualDescendants().OfType<ComboBox>().Single(b => b.Name == "TypicalJob");
+        jobs.SelectedItem = "Прокладка или замена кабеля";
+        Assert.Equal("По просьбе жильца. Прокладка или замена кабеля", screen.NewTicketFault);
+        Assert.Equal(-1, jobs.SelectedIndex);
+        app.Go(AppModule.Abon);
+        Assert.True(app.Vm.HasPendingEditTransition);
+        Assert.True(screen.IsNewTicketOpen);
+    }
+
+    [AvaloniaFact]
+    public async Task Intake_ChecksRepeatAndIncludesVisitDetails()
+    {
+        using var app = new DesktopApp("sokolova");
+        app.Go(AppModule.Disp);
+        var screen = app.Vm.TicketsScreen;
+        var open = screen.Tickets.First(t => t.Status != TicketStatus.Done && t.Kind == TicketKind.Antenna);
+        screen.ShowNewTicketCommand.Execute(null);
+        screen.NewTicketStreet = open.House.Street;
+        screen.NewTicketHouse = open.House;
+        screen.NewTicketSection = open.Section;
+        screen.NewTicketApartment = open.Apartment;
+        screen.NewTicketFault = "Другая неисправность";
+        screen.Floor = "7";
+        screen.VisitTime = "После 14:00";
+        app.Pump();
+        var channels = app.Window.GetVisualDescendants().OfType<ComboBox>()
+            .Single(b => ReferenceEquals(b.ItemsSource, screen.ChannelNames));
+        channels.SelectedItem = "НТВ";
+        channels.SelectedItem = "СТС";
+        channels.SelectedItem = "НТВ";
+        Assert.Equal("НТВ, СТС", screen.Channels);
+        var count = screen.Tickets.Count;
+        await screen.AcceptTicketCommand.ExecuteAsync(null);
+        Assert.True(screen.RepeatWarning);
+        Assert.Contains(screen.RepeatCallTickets, t => t.Id == open.Id);
+        Assert.Equal(count, screen.Tickets.Count);
+        await screen.AcceptTicketCommand.ExecuteAsync(null);
+        Assert.True(screen.RepeatWarning);
+        await screen.AcceptTicketCommand.ExecuteAsync("distinct");
+        Assert.False(screen.IsNewTicketOpen);
+        Assert.Equal(count + 1, screen.Tickets.Count);
+        Assert.Contains("Визит: После 14:00. Этаж: 7. Каналы: НТВ, СТС", screen.SelectedTicket!.Fault);
+        screen.ShowNewTicketCommand.Execute(null);
+        Assert.Empty(screen.Channels);
+        Assert.Empty(screen.Floor);
+        Assert.Equal("Любое время", screen.VisitTime);
+    }
+
+    [AvaloniaFact]
+    public async Task BatchPrint_CancelFailureAndConfirmation_OnlyMarkFilteredVersions()
+    {
+        using var app = new DesktopApp("sokolova");
+        app.Go(AppModule.Disp);
+        var screen = app.Vm.TicketsScreen;
+        screen.PeriodTodayCommand.Execute(null);
+        Assert.True(screen.Tickets.Count >= 2);
+        var ids = screen.Tickets.Select(t => t.Id).ToArray();
+        app.Vm.OpenFile = _ => throw new IOException("Сбой открытия");
+        await screen.PrintBatchCommand.ExecuteAsync("all");
+        Assert.False(screen.HasPrintQuestion);
+        var files = new List<string>();
+        app.Vm.OpenFile = files.Add;
+        try
+        {
+            await screen.PrintBatchCommand.ExecuteAsync("journal");
+            Assert.False(screen.HasPrintQuestion);
+            Assert.StartsWith("%PDF", File.ReadAllText(Assert.Single(files))[..4]);
+            File.Delete(files[0]);
+            files.Clear();
+            await screen.PrintBatchCommand.ExecuteAsync("remaining");
+            Assert.True(screen.HasPrintQuestion);
+            app.Pump();
+            var intake = app.Window.GetVisualDescendants().OfType<Button>().Single(b => b.Command == screen.ShowNewTicketCommand);
+            Assert.True(intake.IsEffectivelyVisible);
+            intake.Command!.Execute(null);
+            Assert.True(screen.IsNewTicketOpen);
+            screen.CancelNewTicketCommand.Execute(null);
+            Assert.True(screen.HasPrintQuestion);
+            screen.DismissPrintCommand.Execute(null);
+            app.WithDb(db => Assert.False(db.Tickets.Any(t => t.PrintedRevision != null)));
+            await screen.PrintBatchCommand.ExecuteAsync("all");
+            await screen.ConfirmPrintCommand.ExecuteAsync(null);
+            Assert.False(screen.HasPrintQuestion);
+            app.WithDb(db => Assert.Equal(ids.Order(), db.Tickets.Where(t => t.PrintedRevision == t.Revision)
+                .Select(t => t.Id).Order().ToList()));
+            await screen.PrintBatchCommand.ExecuteAsync("remaining");
+            Assert.Equal(2, files.Count);
+            app.WithDb(db => { db.Tickets.Single(t => t.Id == ids[0]).Fault += " Уточнение"; db.SaveChanges(); });
+            await screen.PrintBatchCommand.ExecuteAsync("remaining");
+            Assert.Equal(3, files.Count);
+            Assert.Contains($"№ {screen.Tickets[0].Number}", screen.PrintQuestion);
+        }
+        finally { foreach (var file in files) File.Delete(file); }
+    }
+
     [AvaloniaFact]
     public void Journal_FindShortcutReplacesQueryButLeavesNewTicketAlone()
     {
@@ -79,7 +196,7 @@ public class TicketScreenTests
         var nodes = app.Window.GetVisualDescendants().ToArray();
         var journal = nodes.OfType<DataGrid>().Single(g => g.Name == "TicketJournal");
         var fields = nodes.OfType<ScrollViewer>().Single(v => v.Name == "NewTicketFields");
-        var accept = nodes.OfType<Button>().Single(b => b.Command == screen.AcceptTicketCommand);
+        var accept = nodes.OfType<Button>().Single(b => b.Command == screen.AcceptTicketCommand && b.CommandParameter is null);
         var filter = nodes.OfType<ComboBox>().Single(b => ReferenceEquals(b.ItemsSource, screen.TicketScopes));
         var scope = screen.ScopeFilter;
         screen.ShowNewTicketCommand.Execute(null);

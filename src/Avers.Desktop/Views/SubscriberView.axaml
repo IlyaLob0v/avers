@@ -6,9 +6,13 @@
              x:Class="Avers.Desktop.Views.SubscriberView"
              x:DataType="vm:MainViewModel">
   <UserControl.Styles>
+    <Style Selector="TextBlock.hint">
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="Foreground" Value="{StaticResource Ink}" />
+    </Style>
     <Style Selector="Grid.form > TextBlock">
       <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="Foreground" Value="{StaticResource Muted}" />
+      <Setter Property="Foreground" Value="{StaticResource Ink}" />
       <Setter Property="Margin" Value="0,2,8,2" />
     </Style>
     <Style Selector="Grid.form > TextBox, Grid.form > ComboBox">
@@ -22,19 +26,20 @@
       <!-- Шапка: фамилия крупно, адрес квартиры, лицевой счёт -->
       <Border Classes="card" Padding="16,10">
         <Grid ColumnDefinitions="*,Auto">
+          <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+          <Button Grid.Row="1" Content="К лицевому счёту и оплате" Command="{Binding GoCommand}" CommandParameter="{x:Static d:AppModule.Abon}" Margin="0,6,0,0" />
           <StackPanel>
-            <StackPanel Orientation="Horizontal" Spacing="8">
-              <TextBlock FontSize="20" FontWeight="SemiBold" Text="{Binding CardSurname}" />
-              <TextBlock FontSize="16" VerticalAlignment="Bottom" Margin="0,0,0,2" Text="{Binding CardNameRest}" />
+            <StackPanel>
+              <TextBlock FontSize="19" FontWeight="SemiBold" Text="{Binding SelectedSubscriber.FullName}" TextWrapping="Wrap" />
             </StackPanel>
-            <TextBlock Margin="0,2,0,0" Text="{Binding CardAddress}" />
-            <TextBlock Classes="hint" Margin="0,2,0,0" Text="{Binding CardOrganization, StringFormat='Обслуживающая организация (бывш. «домовладелец»): {0}'}" />
+            <TextBlock Margin="0,2,0,0" TextWrapping="Wrap" Text="{Binding CardAddress}" />
+            <TextBlock Classes="hint" Margin="0,2,0,0" TextWrapping="Wrap" Text="{Binding CardOrganization, StringFormat='Обслуживающая организация: {0}'}" />
             <TextBlock Classes="hint" Text="{Binding SelectedSubscriber.Phone, StringFormat='Телефон: {0}'}" />
           </StackPanel>
           <StackPanel Grid.Column="1" HorizontalAlignment="Right">
             <TextBlock Classes="hint" HorizontalAlignment="Right" Text="Лицевой счёт" />
             <TextBlock FontSize="20" FontWeight="SemiBold" Foreground="{StaticResource Caption}" HorizontalAlignment="Right" Text="{Binding CardAccount}" />
-            <TextBlock Classes="hint" HorizontalAlignment="Right" Text="{Binding SelectedSubscriber.InnerCode, StringFormat='вн. код {0}'}" />
+            <TextBlock Classes="hint" HorizontalAlignment="Right" Text="{Binding SelectedSubscriber.InnerCode, StringFormat='Внутренний код {0}'}" />
           </StackPanel>
         </Grid>
       </Border>
@@ -48,37 +53,13 @@
         <Grid ColumnDefinitions="*,Auto">
           <StackPanel>
             <TextBlock FontWeight="SemiBold" TextWrapping="Wrap" Text="{Binding LastPaymentLine}" />
-            <TextBlock Classes="hint" Text="{Binding PaymentWarningHint}" />
+            <TextBlock Classes="hint" IsVisible="{Binding IsPaymentLate}" Text="{Binding PaymentWarningHint}" TextWrapping="Wrap" />
           </StackPanel>
           <Border Grid.Column="1" Classes="badge" Classes.ok="{Binding !IsPaymentLate}" Classes.warn="{Binding IsPaymentLate}" Margin="12,0,0,0">
             <TextBlock Text="{Binding LastPaymentAgo}" />
           </Border>
         </Grid>
       </Border>
-
-      <!-- Оплаты: кто внёс и кто оплатил -->
-      <HeaderedContentControl Classes="group">
-        <HeaderedContentControl.Header>
-          <DockPanel>
-            <Button DockPanel.Dock="Right" Margin="0,0,8,0" FontWeight="Normal" Content="Отменить оплату" IsVisible="{Binding CanEditSettings}" Command="{Binding CancelPaymentCommand}" />
-            <TextBlock VerticalAlignment="Center" Text="Оплаты абонента" />
-          </DockPanel>
-        </HeaderedContentControl.Header>
-        <StackPanel>
-        <views:PaymentEditorView />
-        <DataGrid ItemsSource="{Binding CardPayments}" SelectedItem="{Binding SelectedCardPayment}" AutoGenerateColumns="False" IsReadOnly="True" MaxHeight="330">
-          <DataGrid.Columns>
-            <DataGridTextColumn Header="Месяц" Binding="{Binding Month}" Width="100" />
-            <DataGridTextColumn Header="Тариф" Binding="{Binding Tariff}" Width="90" />
-            <DataGridTextColumn Header="Сумма" Binding="{Binding Amount}" Width="90" />
-            <DataGridTextColumn Header="Дата оплаты" Binding="{Binding PaidAt}" Width="125" />
-            <DataGridTextColumn Header="Источник" Binding="{Binding Source}" Width="110" />
-            <DataGridTextColumn Header="Внёс (сотрудник)" Binding="{Binding RecordedBy}" Width="170" />
-            <DataGridTextColumn Header="Оплатил" Binding="{Binding PayerName}" Width="*" />
-          </DataGrid.Columns>
-        </DataGrid>
-        </StackPanel>
-      </HeaderedContentControl>
 
       <Grid ColumnDefinitions="*,*">
         <!-- Договор -->
@@ -154,11 +135,35 @@
         </HeaderedContentControl>
       </Grid>
 
+      <!-- Оплаты: кто внёс и кто оплатил -->
+      <HeaderedContentControl Classes="group">
+        <HeaderedContentControl.Header>
+          <DockPanel>
+            <Button DockPanel.Dock="Right" Margin="0,0,8,0" FontWeight="Normal" Content="Отменить оплату" IsVisible="{Binding CanEditSettings}" Command="{Binding CancelPaymentCommand}" />
+            <TextBlock VerticalAlignment="Center" Text="Оплаты абонента" />
+          </DockPanel>
+        </HeaderedContentControl.Header>
+        <StackPanel>
+        <views:PaymentEditorView />
+        <DataGrid ItemsSource="{Binding CardPayments}" SelectedItem="{Binding SelectedCardPayment}" AutoGenerateColumns="False" IsReadOnly="True" MaxHeight="330">
+          <DataGrid.Columns>
+            <DataGridTextColumn Header="Месяц" Binding="{Binding Month}" Width="100" />
+            <DataGridTextColumn Header="Тариф" Binding="{Binding Tariff}" Width="90" />
+            <DataGridTextColumn Header="Сумма" Binding="{Binding Amount}" Width="90" />
+            <DataGridTextColumn Header="Дата оплаты" Binding="{Binding PaidAt}" Width="125" />
+            <DataGridTextColumn Header="Источник" Binding="{Binding Source}" Width="110" />
+            <DataGridTextColumn Header="Внёс (сотрудник)" Binding="{Binding RecordedBy}" Width="170" />
+            <DataGridTextColumn Header="Оплатил" Binding="{Binding PayerName}" Width="*" />
+          </DataGrid.Columns>
+        </DataGrid>
+        </StackPanel>
+      </HeaderedContentControl>
+
       <!-- Заявки по квартире -->
       <HeaderedContentControl Classes="group">
         <HeaderedContentControl.Header>
           <DockPanel>
-            <Button DockPanel.Dock="Right" Margin="0" FontWeight="Normal" Content="Принять заявку" Command="{Binding GoCommand}" CommandParameter="{x:Static d:AppModule.Disp}" />
+            <Button DockPanel.Dock="Right" Margin="0" FontWeight="Normal" Content="Новая заявка" IsVisible="{Binding TicketsScreen.CanAcceptTickets}" Command="{Binding TicketsScreen.NewSubscriberTicketCommand}" />
             <StackPanel Orientation="Horizontal" Spacing="8">
               <TextBlock VerticalAlignment="Center" Text="Заявки по квартире за" />
               <ComboBox MinWidth="110" FontWeight="Normal" ItemsSource="{Binding CardTicketYears}" SelectedItem="{Binding CardTicketYear}">

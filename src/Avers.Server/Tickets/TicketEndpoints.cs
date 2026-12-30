@@ -27,6 +27,7 @@ public static class TicketEndpoints
         api.MapGet("/tickets/years", (AversDbContext db, TimeProvider time) => TypedResults.Ok(TicketQueries.Years(db, time.Today())));
         api.MapGet("/tickets/{id:int}", Get).LogsView("Карточка заявки", AccessLogFilter.TicketSubscriber("id"));
         api.MapGet("/tickets/{id:int}/apartment", Apartment).RequireAuthorization(Policies.SubscribersView).LogsView("Квартира заявки", AccessLogFilter.TicketSubscriber("id"));
+        api.MapPost("/tickets/printed", ConfirmPrint).RequireAuthorization(Policies.TicketsCreate).AllowPilotWrite();
         api.MapPost("/tickets", Create).RequireAuthorization(Policies.TicketsCreate).AllowPilotWrite();
         api.MapPut("/tickets/{id:int}", Update).RequireAuthorization(Policies.TicketsCreate).AllowPilotWrite();
         api.MapGet("/houses/{houseId:int}/tickets", ForHouse).LogsView("Заявки дома", AccessLogFilter.House("houseId"));
@@ -128,6 +129,13 @@ public static class TicketEndpoints
             h.LastPpr, h.OpenFault, h.OpenFaultReason, h.OpenFaultPlannedFix, open));
     }
 
+    private static Results<NoContent, ValidationProblem> ConfirmPrint(
+        Dictionary<int, long> versions, ClaimsPrincipal user, AversDbContext db, TimeProvider time)
+    {
+        var error = Avers.Data.Tickets.ConfirmPrint(db, versions, ChangeLog.Who(db, user.AppUserId()), time.GetUtcNow());
+        return error is null ? TypedResults.NoContent() : Invalid("versions", error);
+    }
+
     private static async Task<Results<Created<TicketDto>, ValidationProblem>> Create(
         CreateTicketRequest request, ClaimsPrincipal user, AversDbContext db, TimeProvider time, CancellationToken ct)
     {
@@ -153,7 +161,7 @@ public static class TicketEndpoints
 
         var account = await db.Users.AsNoTracking().FirstAsync(u => u.Id == user.AppUserId(), ct);
         var now = time.GetLocalNow().DateTime;
-        var ticket = Avers.Data.Tickets.Accept(db, new WorkTicket
+        var ticket = Avers.Data.Tickets.TryAccept(db, new WorkTicket
         {
             Date = DateOnly.FromDateTime(now),
             Time = new TimeOnly(now.Hour, now.Minute),
@@ -168,7 +176,8 @@ public static class TicketEndpoints
             RisersNote = request.RisersNote ?? "",
             AcceptedBy = account.DisplayName,
             AcceptedByUserId = account.Id
-        });
+        }, request.CheckedOpenTicketId);
+        if (ticket is null) return Invalid("apartment", Avers.Data.Tickets.RepeatChanged);
 
         var saved = TicketQueries.One(db, ticket.Id)!;
         return TypedResults.Created($"/api/tickets/{saved.Id}", ToDto(saved, user));
@@ -230,7 +239,7 @@ public static class TicketEndpoints
         t.Section, t.Apartment, t.SubscriberId, t.Subscriber?.FullName ?? "", t.Subscriber?.Account ?? "", t.Phone,
         t.Kind.ToString(), Billing.KindTitle(t.Kind), t.Fault, t.WorkDone, t.Mechanic, t.Status.ToString(),
         t.AcceptedBy, t.DoneDate, t.RisersNote, CanEdit(user, t), t.AcceptedByUserId,
-        t.Subscriber?.LastName ?? "", t.Subscriber?.FirstName ?? "", t.Subscriber?.Patronymic ?? "", t.Revision);
+        t.Subscriber?.LastName ?? "", t.Subscriber?.FirstName ?? "", t.Subscriber?.Patronymic ?? "", t.Revision, t.PrintedRevision);
 
     private static bool TryParse<T>(string? value, out T? result) where T : struct, Enum
     {

@@ -166,6 +166,7 @@ public interface IAversStore
 
     /// <summary>Принимает заявку и возвращает её номер.</summary>
     Task<int> AcceptTicketAsync(CreateTicketRequest request, AppUser user);
+    Task ConfirmTicketPrintAsync(Dictionary<int, long> versions);
 
     /// <summary>Записывает заявку и возвращает её такой, как сохранила база.</summary>
     Task<WorkTicket> LoadTicketAsync(int ticketId);

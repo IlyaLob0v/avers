@@ -32,17 +32,19 @@ public sealed partial class MainViewModel
         OpenPdf(PrintPath(file, s.Account), $"{title} {s.FullName}", path => write(s, path));
     }
 
-    internal void OpenPdf(string path, string title, Action<string> write)
+    internal bool OpenPdf(string path, string title, Action<string> write)
     {
         try
         {
             write(path);
             OpenFile(path);
             Status = $"Открыт PDF: {title}. Печать — из программы просмотра.";
+            return true;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
         {
             Status = $"Не удалось открыть PDF: {e.Message}";
+            return false;
         }
     }
 

@@ -332,6 +332,10 @@ public class ShellTests
         app.Vm.SelectedHouse = FaultyHouse();
         Assert.False(app.Vm.FaultOverdue);
         Assert.DoesNotContain("Срок устранения прошёл", app.Vm.FaultBanner);
+        app.Vm.SelectedHouse.OpenFaultReason = null;
+        app.Vm.SelectedHouse.OpenFaultPlannedFix = null;
+        Assert.DoesNotContain("Причина:", app.Vm.FaultBanner);
+        Assert.DoesNotContain("План устранения:", app.Vm.FaultBanner);
     }
 
     [AvaloniaFact]

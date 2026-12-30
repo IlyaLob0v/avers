@@ -60,13 +60,26 @@ public class WorkflowEntryTests
         Assert.Equal(!canRecord, amount.IsReadOnly);
     }
 
-    [AvaloniaFact]
-    public void CashierAtSmallSize_KeepsPaymentActionAndRowLabelsVisible()
+    [AvaloniaTheory]
+    [InlineData(1000, 540)]
+    [InlineData(1093, 570)]
+    [InlineData(1366, 720)]
+    [InlineData(1000, 680)]
+    public void CashierAtSmallSize_KeepsPaymentActionAndRowLabelsVisible(int width, int height)
     {
         using var app = new DesktopApp("orlov");
-        app.Window.Width = 1000;
-        app.Window.Height = 680;
+        app.Window.Width = width;
+        app.Window.Height = height;
+        var house = app.Vm.SelectedHouse!;
+        var account = app.Vm.SelectedSubscriber!.Account;
+        app.Vm.SelectedHouse = null;
+        house.OpenFault = new string('Я', 500);
+        app.Vm.SearchMode = SearchMode.Account;
+        app.Vm.FindQuery = account;
+        app.Vm.FindCommand.Execute(null);
         app.Go(AppModule.Abon);
+        Assert.False(app.Vm.HasPendingEditTransition);
+        Assert.Contains(house.OpenFault, app.Vm.FaultBanner);
         var paymentGrid = app.Window.GetVisualDescendants().OfType<DataGrid>()
             .Single(grid => grid.IsEffectivelyVisible && ReferenceEquals(grid.ItemsSource, app.Vm.PaymentRows));
         var payment = app.Window.GetVisualDescendants().OfType<Button>()
@@ -76,6 +89,15 @@ public class WorkflowEntryTests
         var bottom = payment.TranslatePoint(new Avalonia.Point(0, payment.Bounds.Height), app.Window);
         Assert.NotNull(bottom);
         Assert.InRange(bottom.Value.Y, 0, app.Window.Bounds.Height - 24);
+        app.Vm.PaymentAmount = "125";
+        app.Go(AppModule.Subscriber);
+        Assert.True(app.Vm.HasPendingEditTransition);
+        Assert.False(payment.IsEffectivelyEnabled);
+        app.Vm.StayWithEditsCommand.Execute(null);
+        app.Pump();
+        Assert.True(payment.IsEffectivelyEnabled);
+        Assert.Equal("125", app.Vm.PaymentAmount);
+        Assert.InRange(payment.TranslatePoint(new Point(0, payment.Bounds.Height), app.Window)!.Value.Y, 0, height - 24);
     }
 
     [AvaloniaTheory]

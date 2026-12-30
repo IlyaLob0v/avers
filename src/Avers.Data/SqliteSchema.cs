@@ -24,6 +24,8 @@ public static class SqliteSchema
                 command.CommandText = $"ALTER TABLE \"{table}\" ADD COLUMN \"{column}\" INTEGER NOT NULL DEFAULT 0";
                 command.ExecuteNonQuery();
             }
+            if (table == "Tickets" && columns.Count > 0 && !columns.Contains("PrintedRevision"))
+                db.Database.ExecuteSqlRaw("""ALTER TABLE "Tickets" ADD COLUMN "PrintedRevision" INTEGER""");
         }
         // В старой SQLite остаются каскадные FK: триггеры проверяют связи атомарно с DELETE.
         db.Database.ExecuteSqlRaw("""

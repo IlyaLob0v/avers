@@ -13,6 +13,11 @@
         <Button Content="Договор" Command="{Binding OpenTicketContractCommand}" IsEnabled="{Binding HasTicketSubscriber}" />
         <Button Content="Печать наряд-заказа" Command="{Binding PrintWorkOrderCommand}" />
       </WrapPanel>
+      <WrapPanel IsVisible="{Binding HasPrintQuestion}">
+        <TextBlock Text="{Binding PrintQuestion}" VerticalAlignment="Center" FontWeight="SemiBold" Margin="0,0,12,0"/>
+        <Button Content="Да, отметить печать" Command="{Binding ConfirmPrintCommand}" />
+        <Button Content="Нет, не отмечать" Command="{Binding DismissPrintCommand}" />
+      </WrapPanel>
       <HeaderedContentControl Classes="group" Header="{Binding TicketHeader}">
         <StackPanel>
           <WrapPanel Margin="0,0,0,8">

@@ -20,16 +20,18 @@
 
 ## Полнота рабочих сценариев
 
-### Диспетчер и абонентский отдел, 29.12.2026
+### Диспетчер и абонентский отдел, 30.12.2026
 
 Сравнение с [перечнем старых программ](01-current-system.md) и исходниками ABON и DISP. Таблица ниже относится к двум рабочим местам. Старые оценки по остальным модулям не дают процента готовности к переезду.
 
 | Работа | Что доступно | Что подтвердить перед переходом |
 |---|---|---|
-| AversAbon | Поиск по адресу, ПЖРЭУ, лицевому счёту, внутреннему коду, фамилии и телефону. Карточка, договор, печать, ввод оплаты по месяцу | Принадлежность карточек и история по 50 счетам. Ввод второй суммы за оплаченный месяц пока заблокирован. Правила аванса и частичной оплаты требуют решения бухгалтерии |
-| AversDisp | Приём обращения, проверка повтора, журнал, отборы, отдельная карточка, назначение механика, закрытие, наряд и выгрузка для ОЭК | Пройти смену со звонками, проверить печать на принтере отдела и принятие выгрузки получателем |
+| AversAbon | Поиск по адресу, ПЖРЭУ, лицевому счёту, внутреннему коду, фамилии и телефону. Карточка, договор, печать, ввод оплаты по месяцу | Принадлежность и полнота карточек и история по 50 счетам. Ввод второй суммы за оплаченный месяц пока заблокирован. Правила аванса и частичной оплаты требуют решения бухгалтерии |
+| AversDisp | Приём из журнала и лицевого счёта, проверка повтора, этаж, время визита, каналы, типовые работы, отборы, отдельная карточка, назначение механика, закрытие, печать реестра и нарядов, выгрузка для ОЭК | Пройти смену со звонками, проверить печать на принтере отдела и принятие выгрузки получателем |
 | Права сотрудников | Диспетчер видит абонентов и правит свои заявки. «Правка счёта и приём оплат» даёт два права вместе. Начальник АДС может править чужие заявки | Сверить персональные полномочия. Если сотруднику разрешена только касса, совмещённое право не выдавать до согласования |
 | Старые утилиты | В коде есть отдельные загрузчики реестров. Полное покрытие 35 разновидностей DBF из ImportPay и замена отдельной программы SMS не подтверждены | Выяснить, какие форматы и рассылки реально используют. Сверить по одному обезличенному образцу каждого нужного формата |
+
+**Печать нарядов.** Сначала выберите период и дом. «Все по отбору» формирует один PDF. «Только ненапечатанные» включает также заявки, изменённые после печати. Подтверждайте печать только после выхода всех листов. При сбое выберите «Нет, не отмечать». Открытие PDF и печать реестра сами по себе не ставят отметку. При 1000 строках и более сузьте период. Для старых заявок без отметки история печати неизвестна.
 
 **Очная проверка без подсказок разработчика.** На учебном рабочем месте сотрудник АДС принимает звонок, меняет квартиру, проверяет телефон, находит повтор и открывает заявку по номеру. Сотрудник абонентского отдела находит однофамильцев, уточняет квартиру, открывает договор, вносит учебную оплату, печатает счёт и переходит к следующему звонку. Сначала пройти самостоятельно, затем с [памяткой](user-guide/quick-start-ads.md). Для каждого шага отметить время, где понадобилась помощь, ошибки и лишние действия. Остановить приёмку при ошибочном счёте, повторной оплате или потере заявки. Сравнить время со старым Аверсом на аналогичных задачах.
 
@@ -108,7 +110,7 @@
 | REQ-ADS-08 | M | Сделано | `MainViewModel.RecordPayment` (повторное нажатие от порога); `Data/Settings.cs`; `PUT /api/settings/payment-confirm` (администратор, начальник АДС) | `ShellTests.RecordPayment_FromThreshold_NeedsSecondPress`, `ApartmentCardTests.PaymentConfirm_HeadChanges_LawyerCannot`, `CardDataTests.PaymentConfirmFrom_Defaults_AndIsStored` | Q-01 закрыт |
 | REQ-ADS-09 | M | Сделано | `Domain/TicketJournal.ForOek`, `TicketsViewModel.ExportOek`, блок «Выгрузка для ОЭК» в `DispView.axaml` | `TicketJournalTests.Oek_*`, `TicketScreenTests.Oek_ExportsDayWhenAllDone_HiddenOtherwise` | Заявки, принятые за выбранный день, в Excel; при «принято больше, чем выполнено» список не выводится (Q-02) |
 | REQ-ADS-10 | M | Частично (ждёт Q-29) | `Data/AversDbContext.cs:66-68` — фамилия, имя, отчество по 80 знаков; `ContractHolder` — 250 | нет теста | Ограничение длины есть. Сколько нужно — Q-29 и данные JACK |
-| REQ-ADS-11 | M | Частично (ждёт Q-29) | `AppUser.CanEditAccount`, `Server/Auth/Permissions.cs` (`SubscribersEdit`, `RecordPaymentRequirement`); экран «Права доступа» — `Desktop/Views/AccessView.axaml` | `AuthTests.Me_ReturnsRoleAndPaymentRight`, `AuthTests.RecordPayment_ForbiddenForViewOnlyRoles`, `ApartmentCardTests.UpdateContract_LawyerIsForbidden` | Право даёт оплату, договор, примечание. Правки ФИО и телефона у существующего абонента нет совсем (только при заведении квартиры) — Q-29 |
+| REQ-ADS-11 | M | Частично (ждёт Q-29) | `AppUser.CanEditAccount`, `Server/Auth/Permissions.cs` (`SubscribersEdit`, `RecordPaymentRequirement`); экран «Права доступа» — `Desktop/Views/AccessView.axaml` | `AuthTests.Me_ReturnsRoleAndPaymentRight`, `AuthTests.RecordPayment_ForbiddenForViewOnlyRoles`, `ApartmentCardTests.UpdateContract_LawyerIsForbidden` | В карточке доступны ФИО и телефон. Правка счёта и ввод оплаты пока выдаются вместе. Разделение полномочий требует согласования |
 | REQ-ADS-12 | S | Сделано | `Subscriber.Benefit`, список `Subscriber.Benefits`; `UpdateContractRequest.Benefit` | `ApartmentCardTests.UpdateContract_ByAdsHead_IsSaved`, `ApartmentCardTests.UpdateContract_Validates` | Q-03 закрыт: только пометка, на начисления не влияет |
 | REQ-ADS-13 | M | Сделано | `DispView.axaml`, `TicketsViewModel.cs`, `Domain/TicketJournal.cs`, `GET /api/tickets` | `TicketTests.List_ByHousePeriodAndKind`, `TicketJournalTests.*`, `TicketQueriesTests.*`, `TicketScreenTests.Journal_*` | Журнал приходит с сервера по отбору экрана, не больше 1000 строк (ADR-0015) |
 | REQ-ADS-14 | M | Сделано | `TicketJournal.ByMonth`, `GET /api/tickets/by-month`, `TicketsViewModel.SelectTicketMonth` | `TicketJournalTests.ByMonth_AlwaysTwelveMonths_CountsAcceptedAndDone`, `TicketTests.ByMonth_GivesTwelveMonths` | Сводку считает база (`TicketQueries.ByMonth`), по сети — 12 строк |
@@ -145,7 +147,7 @@
 | REQ-ACC-03 | M | Частично (ждёт Q-12) | `AccountingMonth.Receipts` — группировка по полю «источник» платежа | `AccountingMonthTests.Receipts_GroupByPaymentDateNotByBilledMonth`, `DesktopTests.Accounting_SameAsOverAllPayments` | Источник — свободная строка (`Касса`, `ОЭК`…), справочника источников и разбивки как в сверке нет; справочник `PaymentSource` — ADR-0010. За период — нет, только месяц |
 | REQ-ACC-04 | M | Ждёт ответа Q-20, Q-28 | — | нет теста | Долг обрезается до нуля (`Billing.cs:24-25`), аванса и сальдо 62.01/62.02 нет. Модель — ADR-0010 |
 | REQ-ACC-05 | S | Частично | `Data/OekImport.cs`, `Desktop/Reports/OekFile.cs`, `ReceiptsViewModel.ImportOek` («сверка-оэк» в Excel) | `OekImportTests.Mismatches_AreListed_AndPaidMonthIsNotTouched`, `OekFileTests.*` | Есть построчные расхождения при загрузке файла ОЭК. Сверки итогов с актом ОЭК (август 2026: 4 914 739,57) нет; строки «зачёт», «перечислено» — Q-12 |
-| REQ-ACC-06 | M | Частично (ждёт Q-05) | Файл Excel «Для 1С» (`ReportsViewModel.ExportForOneC`) | `DesktopTests.Accounting_SameAsOverAllPayments` | Файл с отгрузкой и поступлениями за месяц. Обмена с 1С (OData), взаимозачёта с ОЭК нет (ADR-0006). Итоги для 1С сейчас видит любой, кому открыт модуль «Абоненты» (политика `SubscribersView`), — см. «Расхождения» |
+| REQ-ACC-06 | M | Частично (ждёт Q-05) | Файл Excel «Для 1С» (`ReportsViewModel.ExportForOneC`) | `DesktopTests.Accounting_SameAsOverAllPayments` | Файл с отгрузкой и поступлениями за месяц. Обмена с 1С (OData), взаимозачёта с ОЭК нет (ADR-0006). Итоги для 1С доступны администратору и начальнику АДС |
 
 ## Правила расчёта
 

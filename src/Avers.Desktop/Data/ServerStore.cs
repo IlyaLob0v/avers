@@ -344,6 +344,9 @@ public sealed class ServerStore(HttpClient http, string? pendingDirectory = null
         ? http.PostAsJsonAsync($"api/{path}", request, Json)
         : http.PutAsJsonAsync($"api/{path}/{id}", request, Json));
 
+    public Task ConfirmTicketPrintAsync(Dictionary<int, long> versions) =>
+        Write(() => http.PostAsJsonAsync("api/tickets/printed", versions, Json));
+
     public async Task<int> AcceptTicketAsync(CreateTicketRequest request, AppUser user) =>
         (await Read<TicketDto>(() => http.PostAsJsonAsync("api/tickets", request, Json))).Number;
 
@@ -432,6 +435,7 @@ public sealed class ServerStore(HttpClient http, string? pendingDirectory = null
     {
         Id = t.Id,
         Revision = t.Revision,
+        PrintedRevision = t.PrintedRevision,
         Number = t.Number,
         Date = t.Date,
         Time = t.Time,

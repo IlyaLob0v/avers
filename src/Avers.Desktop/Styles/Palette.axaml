@@ -6,22 +6,22 @@
 <ResourceDictionary xmlns="https://github.com/avaloniaui"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
   <!-- Поверхности -->
-  <SolidColorBrush x:Key="Face">#EEF0F3</SolidColorBrush>          <!-- фон окна -->
+  <SolidColorBrush x:Key="Face">#F1F4F8</SolidColorBrush>          <!-- фон окна -->
   <SolidColorBrush x:Key="FaceDark">#E2E6EC</SolidColorBrush>      <!-- строка состояния, нажатая кнопка -->
-  <SolidColorBrush x:Key="FaceLight">#F3F5F8</SolidColorBrush>     <!-- шапка таблицы, вспомогательный блок, отключённая кнопка -->
+  <SolidColorBrush x:Key="FaceLight">#EAF0F7</SolidColorBrush>     <!-- шапка таблицы, вспомогательный блок, отключённая кнопка -->
   <SolidColorBrush x:Key="Panel">#FFFFFF</SolidColorBrush>         <!-- панели -->
   <SolidColorBrush x:Key="Field">#FFFFFF</SolidColorBrush>         <!-- поля ввода и таблицы -->
-  <SolidColorBrush x:Key="FieldReadOnly">#F7F8FA</SolidColorBrush> <!-- поле только для чтения -->
+  <SolidColorBrush x:Key="FieldReadOnly">#F2F5F9</SolidColorBrush> <!-- поле только для чтения -->
 
   <!-- Линии -->
   <SolidColorBrush x:Key="Edge">#CDD3DC</SolidColorBrush>          <!-- рамки панелей -->
   <SolidColorBrush x:Key="EdgeLight">#E3E7ED</SolidColorBrush>     <!-- разделитель под заголовком панели -->
-  <SolidColorBrush x:Key="FieldBorder">#B9C1CD</SolidColorBrush>   <!-- рамка полей и кнопок -->
+  <SolidColorBrush x:Key="FieldBorder">#8494A9</SolidColorBrush>   <!-- рамка полей и кнопок -->
   <SolidColorBrush x:Key="GridLine">#E3E7ED</SolidColorBrush>      <!-- разделители строк таблицы -->
 
   <!-- Текст -->
   <SolidColorBrush x:Key="Ink">#1B2330</SolidColorBrush>
-  <SolidColorBrush x:Key="Muted">#5A6474</SolidColorBrush>         <!-- подписи, подсказки -->
+  <SolidColorBrush x:Key="Muted">#47566A</SolidColorBrush>         <!-- подписи, подсказки -->
   <SolidColorBrush x:Key="InkDisabled">#9AA2AE</SolidColorBrush>
   <SolidColorBrush x:Key="Caption">#0A2F5C</SolidColorBrush>       <!-- крупные номера: лицевой счёт, марка на входе -->
   <SolidColorBrush x:Key="Link">#2B5CB0</SolidColorBrush>
@@ -42,14 +42,14 @@
   <SolidColorBrush x:Key="TopBarDim">#A9B8D3</SolidColorBrush>     <!-- мелкая подпись на тёмном фоне -->
 
   <!-- Цветовые метки строк и плашек: см. Styles/Controls.axaml и Controls/GridTone.cs -->
-  <SolidColorBrush x:Key="WarnBg">#FFF0B3</SolidColorBrush>        <!-- жёлтый: давно не платил, внимание -->
+  <SolidColorBrush x:Key="WarnBg">#FFF4D1</SolidColorBrush>        <!-- жёлтый: давно не платил, внимание -->
   <SolidColorBrush x:Key="WarnBd">#D9A400</SolidColorBrush>
   <SolidColorBrush x:Key="WarnInk">#5A4300</SolidColorBrush>
   <SolidColorBrush x:Key="WarnText">#9A5B00</SolidColorBrush>      <!-- жёлтая пометка текстом на белом: есть невыполненные -->
-  <SolidColorBrush x:Key="DebtBg">#F9D6D4</SolidColorBrush>        <!-- красный: долг, просрочка -->
+  <SolidColorBrush x:Key="DebtBg">#FCE6E4</SolidColorBrush>        <!-- красный: долг, просрочка -->
   <SolidColorBrush x:Key="DebtBd">#C2413B</SolidColorBrush>
   <SolidColorBrush x:Key="DebtInk">#7A1A16</SolidColorBrush>
-  <SolidColorBrush x:Key="OkBg">#D7F0DA</SolidColorBrush>          <!-- зелёный: оплачено, выполнено -->
+  <SolidColorBrush x:Key="OkBg">#E1F4E9</SolidColorBrush>          <!-- зелёный: оплачено, выполнено -->
   <SolidColorBrush x:Key="OkBd">#3F8F4A</SolidColorBrush>
   <SolidColorBrush x:Key="OkInk">#1D5126</SolidColorBrush>
   <SolidColorBrush x:Key="InfoBg">#E3ECFA</SolidColorBrush>        <!-- голубой: в плане, в работе -->
@@ -57,7 +57,7 @@
   <SolidColorBrush x:Key="InfoInk">#1F4A94</SolidColorBrush>
   <SolidColorBrush x:Key="OffBg">#ECEDEF</SolidColorBrush>         <!-- серый: снят, расторгнут, архив -->
   <SolidColorBrush x:Key="OffBd">#A9AFB8</SolidColorBrush>
-  <SolidColorBrush x:Key="OffInk">#7A808A</SolidColorBrush>
+  <SolidColorBrush x:Key="OffInk">#4D5867</SolidColorBrush>
 
   <!-- IBM Plex Sans вшит в приложение (Assets/Fonts, лицензия OFL): на всех ПК и в xrdp текст одинаковый -->
   <FontFamily x:Key="UiFont">avares://Avers/Assets/Fonts#IBM Plex Sans</FontFamily>

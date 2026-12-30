@@ -102,15 +102,16 @@ public sealed partial class MainViewModel
                 $"{last.Amount:N2} ₽ за {MonthName(last.Month)} {last.Year}"
             };
             if (!string.IsNullOrWhiteSpace(last.Source)) parts.Add(last.Source);
-            parts.Add($"внёс: {(string.IsNullOrWhiteSpace(last.RecordedBy) ? "не записано" : last.RecordedBy)}");
+            if (!string.IsNullOrWhiteSpace(last.RecordedBy))
+                parts.Add(last.RecordedBy.StartsWith("Импорт", StringComparison.OrdinalIgnoreCase)
+                    ? last.RecordedBy : $"Сотрудник: {last.RecordedBy}");
             if (!string.IsNullOrWhiteSpace(last.PayerName)) parts.Add($"оплатил: {last.PayerName}");
             return string.Join(" · ", parts);
         }
     }
 
     public string PaymentWarningHint =>
-        $"Жёлтым подсвечивается, если без оплаты {PaymentAge.MonthsText(PaymentWarningMonths)} и больше " +
-        "(если оплат не было — считается от даты договора).";
+        $"Нет оплаты {PaymentAge.MonthsText(PaymentWarningMonths)} или дольше.";
 
     public bool CanEditCard => User is { } u && RoleCatalog.CanEditAccount(u.Role, u.CanEditAccount);
     public bool CanEditSettings => User?.Role is UserRole.Administrator or UserRole.AdsHead;
@@ -122,7 +123,7 @@ public sealed partial class MainViewModel
         OnPropertyChanged(nameof(PaymentsCaption));
     }
     partial void OnCardTicketYearChanged(YearOption? value) => RebuildApartmentTickets();
-    public string PaymentConfirmHint => $"Пусто — по тарифу. От {Money(PaymentConfirmFrom)} оплату надо подтвердить.";
+    public string PaymentConfirmHint => $"От {Money(PaymentConfirmFrom)} потребуется подтверждение.";
 
     partial void OnPaymentConfirmFromChanged(decimal value)
     {

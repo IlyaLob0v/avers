@@ -44,6 +44,25 @@ public partial class DispView : UserControl
         };
     }
 
+    private void OnJobSelected(object? sender, SelectionChangedEventArgs e)
+    {
+        if (sender is not ComboBox { SelectedItem: string job } box || DataContext is not TicketsViewModel vm) return;
+        var text = vm.NewTicketFault.TrimEnd();
+        if (!text.EndsWith(job, StringComparison.OrdinalIgnoreCase))
+            vm.NewTicketFault = text.Length == 0 ? job : text + ("!?.:".Contains(text[^1]) ? " " : ". ") + job;
+        box.SelectedIndex = -1;
+        NewTicketFault.Focus();
+        NewTicketFault.CaretIndex = vm.NewTicketFault.Length;
+    }
+
+    private void OnChannelSelected(object? sender, SelectionChangedEventArgs e)
+    {
+        if (sender is not ComboBox { SelectedItem: string name } box || DataContext is not TicketsViewModel vm) return;
+        var names = vm.Channels.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        vm.Channels = string.Join(", ", names.Append(name).Distinct(StringComparer.OrdinalIgnoreCase));
+        box.SelectedIndex = -1;
+    }
+
     private void OnTicketDoubleTapped(object? sender, TappedEventArgs e)
     {
         if (DataContext is not TicketsViewModel screen || e.Source is not Control source) return;

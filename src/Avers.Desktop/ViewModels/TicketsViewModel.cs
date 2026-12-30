@@ -103,6 +103,29 @@ public sealed partial class TicketsViewModel(MainViewModel shell) : ObservableOb
     [ObservableProperty] private string _newTicketApartment = "";
     [ObservableProperty] private string _newTicketMechanic = "";
 
+    public IReadOnlyList<string> VisitTimes { get; } = ["Любое время", "До 14:00", "После 14:00"];
+    [ObservableProperty] private string _visitTime = "Любое время";
+    [ObservableProperty] private string _floor = "";
+    [ObservableProperty] private string _channels = "";
+    [ObservableProperty] private bool _allChannels;
+    public bool HasChannels => NewTicketKind?.Value is TicketKind.Antenna or TicketKind.Cable;
+    partial void OnNewTicketKindChanged(TicketOption<TicketKind> value)
+    {
+        OnPropertyChanged(nameof(HasChannels));
+        ClearRepeatCallTickets();
+    }
+
+    private string FaultWithDetails()
+    {
+        var parts = new List<string> { NewTicketFault.Trim() };
+        if (VisitTime != VisitTimes[0]) parts.Add($"Визит: {VisitTime}");
+        if (!string.IsNullOrWhiteSpace(Floor)) parts.Add($"Этаж: {Floor.Trim()}");
+        if (HasChannels && AllChannels) parts.Add("Не работают все каналы");
+        else if (HasChannels && !string.IsNullOrWhiteSpace(Channels)) parts.Add($"Каналы: {Channels.Trim()}");
+        return parts.Count == 1 ? parts[0]
+            : parts[0] + (".!?".Contains(parts[0][^1]) ? " " : ". ") + string.Join(". ", parts.Skip(1));
+    }
+
     public IEnumerable<House> NewTicketHouses => shell.Houses
         .Where(h => h.StreetId == NewTicketStreet?.Id).OrderBy(h => h.Number, NaturalOrder.Instance);
     public bool HasNewTicketHouse => NewTicketHouse is not null;
@@ -110,13 +133,19 @@ public sealed partial class TicketsViewModel(MainViewModel shell) : ObservableOb
     public string NewTicketHouseFaultText => NewTicketHouse is { } house && HasNewTicketHouseFault
         ? house.OpenFault + (string.IsNullOrWhiteSpace(house.OpenFaultReason) ? "" : $" Причина: {house.OpenFaultReason}.")
           + (house.OpenFaultPlannedFix is { } date ? $" План устранения: {date:dd.MM.yyyy}." : "") : "";
-    public string NewTicketDueText => $"Срок выполнения — до {shell.Today.AddDays(TicketJournal.DueDays):dd.MM.yyyy}. Дата и время приёма записываются автоматически.";
+    public string NewTicketDueText => $"Срок до {shell.Today.AddDays(TicketJournal.DueDays):dd.MM.yyyy}";
+    public IReadOnlyList<string> TypicalJobs { get; } =
+        ["Проверка подключения", "Проверка при переходе на кабельное ТВ", "Подключение", "Отключение",
+         "Прокладка или замена кабеля", "Установка разветвителя на два телевизора", "Установка усилителя", "Цифровое ТВ"];
+    public IReadOnlyList<string> ChannelNames { get; } =
+        ["Первый", "Россия 1", "НТВ", "Культура", "ТВЦ", "5 канал", "12 канал", "Антенна 7", "Звезда", "РЕН-ТВ", "ТНТ", "СТС", "ТВ3", "Домашний", "Пятница"];
 
     private sealed record NewTicketDraft(int? StreetId, int? HouseId, string Section, string Apartment,
-        string Phone, string Fault, string Mechanic, TicketKind? Kind);
+        string Phone, string Fault, string Mechanic, TicketKind? Kind, string Floor, string Visit, string Channels, bool All);
     private NewTicketDraft? _newTicketBaseline;
     private NewTicketDraft CaptureNewTicketDraft() => new(NewTicketStreet?.Id, NewTicketHouse?.Id,
-        NewTicketSection, NewTicketApartment, NewTicketPhone, NewTicketFault, NewTicketMechanic, NewTicketKind?.Value);
+        NewTicketSection, NewTicketApartment, NewTicketPhone, NewTicketFault, NewTicketMechanic, NewTicketKind?.Value,
+        Floor, VisitTime, Channels, AllChannels);
     internal bool HasNewTicketDraft => IsNewTicketOpen && CaptureNewTicketDraft() != _newTicketBaseline;
 
     partial void OnNewTicketStreetChanged(Street? value)
@@ -128,14 +157,18 @@ public sealed partial class TicketsViewModel(MainViewModel shell) : ObservableOb
 
     partial void OnNewTicketHouseChanged(House? value)
     {
-        NewTicketSection = NewTicketApartment = NewTicketPhone = "";
+        NewTicketSection = NewTicketApartment = NewTicketPhone = Floor = "";
         OnPropertyChanged(nameof(HasNewTicketHouse));
         OnPropertyChanged(nameof(HasNewTicketHouseFault));
         OnPropertyChanged(nameof(NewTicketHouseFaultText));
         ClearRepeatCallTickets();
     }
 
-    partial void OnNewTicketApartmentChanged(string value) => NewTicketAddressChanged();
+    partial void OnNewTicketApartmentChanged(string value)
+    {
+        Floor = "";
+        NewTicketAddressChanged();
+    }
     partial void OnNewTicketSectionChanged(string value) => NewTicketAddressChanged();
 
     private void NewTicketAddressChanged()
@@ -144,6 +177,15 @@ public sealed partial class TicketsViewModel(MainViewModel shell) : ObservableOb
             (NewTicketApartment.Trim() != original.Apartment.Trim() || NewTicketSection.Trim() != original.Section.Trim()))
             NewTicketPhone = "";
         ClearRepeatCallTickets();
+    }
+
+    [RelayCommand]
+    private void NewSubscriberTicket()
+    {
+        if (!CanAcceptTickets || shell.SelectedSubscriber is null) return;
+        if (!shell.TryLeaveEdits(() => { NewSubscriberTicket(); return Task.CompletedTask; })) return;
+        shell.GoCommand.Execute(AppModule.Disp);
+        if (shell.Module == AppModule.Disp) ShowNewTicket();
     }
 
     [RelayCommand]
@@ -156,7 +198,10 @@ public sealed partial class TicketsViewModel(MainViewModel shell) : ObservableOb
         NewTicketSection = subscriber?.Section ?? "";
         NewTicketApartment = subscriber?.Apartment ?? "";
         NewTicketPhone = subscriber?.Phone ?? "";
-        NewTicketFault = NewTicketMechanic = "";
+        NewTicketFault = NewTicketMechanic = Floor = Channels = "";
+        AllChannels = false;
+        VisitTime = VisitTimes[0];
+        NewTicketKind = NewTicketKinds[0];
         _newTicketBaseline = CaptureNewTicketDraft();
         IsNewTicketOpen = true;
     }
@@ -167,6 +212,9 @@ public sealed partial class TicketsViewModel(MainViewModel shell) : ObservableOb
         NewTicketStreet = null;
         NewTicketHouse = null;
         NewTicketSection = NewTicketApartment = NewTicketPhone = NewTicketFault = NewTicketMechanic = "";
+        Floor = Channels = "";
+        VisitTime = VisitTimes[0];
+        AllChannels = false;
         ClearRepeatCallTickets();
         _newTicketBaseline = null;
     }
@@ -436,6 +484,7 @@ public sealed partial class TicketsViewModel(MainViewModel shell) : ObservableOb
     /// <summary>Заявки прежнего сотрудника забываются при смене пользователя.</summary>
     internal void Forget()
     {
+        DismissPrint();
         _ticketsVersion++;
         _apartmentVersion++;
         _oekVersion++;
@@ -557,9 +606,13 @@ public sealed partial class TicketsViewModel(MainViewModel shell) : ObservableOb
     }
 
     private int _repeatCallVersion;
+    private NewTicketDraft? _repeatDraft;
+    [ObservableProperty] private bool _repeatWarning;
 
     internal void ClearRepeatCallTickets()
     {
+        _repeatDraft = null;
+        RepeatWarning = false;
         _repeatCallVersion++;
         RepeatCallTickets.Clear();
         RepeatCallStatus = "";
@@ -751,12 +804,82 @@ public sealed partial class TicketsViewModel(MainViewModel shell) : ObservableOb
             })));
     }
 
+    private Dictionary<int, long>? _printVersions;
+    [ObservableProperty] private string _printQuestion = "";
+    public bool HasPrintQuestion => _printVersions is not null;
+    partial void OnPrintQuestionChanged(string value) => OnPropertyChanged(nameof(HasPrintQuestion));
+
+    [RelayCommand]
+    private void DismissPrint()
+    {
+        _printVersions = null;
+        PrintQuestion = "";
+    }
+
+    [RelayCommand]
+    private async Task ConfirmPrint()
+    {
+        if (!CanAcceptTickets || _printVersions is not { } versions) return;
+        await shell.Save(async () =>
+        {
+            await shell.Store.ConfirmTicketPrintAsync(versions);
+            if (_printVersions != versions) return;
+            DismissPrint();
+            foreach (var t in Tickets)
+                if (versions.TryGetValue(t.Id, out var version)) t.PrintedRevision = version;
+            shell.Status = $"Печать подтверждена. Нарядов: {versions.Count}.";
+        });
+    }
+
+    [RelayCommand]
+    private async Task PrintBatch(string mode)
+    {
+        if (!CanAcceptTickets || HasPrintQuestion) return;
+        var filter = CurrentTicketFilter();
+        var user = shell.User;
+        var module = shell.Module;
+        try
+        {
+            var rows = await shell.Store.LoadTicketsAsync(filter);
+            if (user != shell.User || module != shell.Module || filter != CurrentTicketFilter() || HasPrintQuestion || IsNewTicketOpen) return;
+            if (rows.Count >= TicketQueries.MaxResults)
+            {
+                shell.Status = "Уточните период или дом. Для печати нужен полный список заявок.";
+                return;
+            }
+            if (mode == "remaining") rows.RemoveAll(t => t.PrintedRevision == t.Revision);
+            if (rows.Count == 0) { shell.Status = "В выбранном списке нет заявок для печати."; return; }
+            shell.LinkTickets(rows);
+            if (mode == "journal")
+            {
+                shell.OpenPdf(MainViewModel.PrintPath("реестр-заявок", Guid.NewGuid().ToString("N")),
+                    $"реестр заявок ({rows.Count})", path => PdfForms.TicketRegister(rows, path));
+                return;
+            }
+            OpenOrders(rows);
+        }
+        catch (StoreException e) { shell.Status = e.Message; }
+    }
+
+    private void OpenOrders(List<WorkTicket> rows)
+    {
+        if (HasPrintQuestion) { shell.Status = "Сначала укажите, удалось ли напечатать предыдущие наряды."; return; }
+        var orders = rows.Select(t => (t, t.House.AddressLine
+            + (t.Section.Length > 0 ? $", под. {t.Section}" : "")
+            + (t.Apartment.Length > 0 ? $", кв. {t.Apartment}" : ""))).ToList();
+        var title = rows.Count == 1 ? $"наряд-заказ № {rows[0].Number}" : $"наряды по отбору ({rows.Count})";
+        if (!shell.OpenPdf(MainViewModel.PrintPath("наряд-заказ", Guid.NewGuid().ToString("N")), title,
+                path => PdfForms.WorkOrders(orders, path)) || !CanAcceptTickets) return;
+        _printVersions = rows.ToDictionary(t => t.Id, t => t.Revision);
+        PrintQuestion = rows.Count == 1 ? $"Наряд № {rows[0].Number} напечатан?" : $"Все наряды напечатаны ({rows.Count})?";
+    }
+
     [RelayCommand]
     private void PrintWorkOrder()
     {
         if (SelectedTicket is not { } t) { shell.Status = "Выберите заявку в журнале."; return; }
-        var address = TicketAddress;
-        shell.OpenPdf(MainViewModel.PrintPath("наряд-заказ", t.Number.ToString()), $"наряд-заказ № {t.Number}", path => PdfForms.WorkOrder(t, address, path));
+        if (HasTicketEdits) { shell.Status = "Сохраните изменения перед печатью наряда."; return; }
+        OpenOrders([t]);
     }
 
     [RelayCommand]
@@ -803,7 +926,7 @@ public sealed partial class TicketsViewModel(MainViewModel shell) : ObservableOb
     }
 
     [RelayCommand]
-    private async Task AcceptTicket()
+    private async Task AcceptTicket(string? decision)
     {
         if (shell.User is null) return;
         if (!CanAcceptTickets) { shell.Status = $"Роль «{RoleCatalog.Title(shell.User.Role)}» не принимает заявки."; return; }
@@ -815,18 +938,53 @@ public sealed partial class TicketsViewModel(MainViewModel shell) : ObservableOb
         var apartment = IsNewTicketOpen ? NewTicketApartment.Trim() : contextualSubscriber?.Apartment ?? shell.FindApartment.Trim();
         var subscriber = contextualSubscriber is { } selected
             && selected.Section.Trim() == section && selected.Apartment.Trim() == apartment ? selected : null;
+        var fault = FaultWithDetails();
+        if (fault.Length > 500) { shell.Status = $"Сократите описание на {fault.Length - 500} зн. Вместе с деталями допускается 500."; return; }
+        var user = shell.User;
+        var module = shell.Module;
+        var draft = CaptureNewTicketDraft();
+        int? checkedId = null;
+        if (IsNewTicketOpen)
+        {
+            var confirmed = decision == "distinct" && _repeatDraft == draft ? RepeatCallTickets.FirstOrDefault() : null;
+            ClearRepeatCallTickets();
+            var version = _repeatCallVersion;
+            List<WorkTicket> matches;
+            try
+            {
+                matches = await shell.Store.LoadTicketsAsync(new TicketFilter
+                { HouseId = house.Id, Apartment = apartment, OnlyOpen = true, Kind = draft.Kind });
+            }
+            catch (StoreException e)
+            {
+                if (version == _repeatCallVersion) RepeatCallStatus = $"Не удалось проверить повтор. {e.Message}";
+                return;
+            }
+            if (version != _repeatCallVersion || shell.User != user || shell.Module != module ||
+                !IsNewTicketOpen || CaptureNewTicketDraft() != draft) return;
+            matches.RemoveAll(t => t.Apartment.Trim() != apartment ||
+                (section.Length > 0 && t.Section.Length > 0 && t.Section.Trim() != section));
+            matches.Sort((a, b) => b.Id.CompareTo(a.Id));
+            checkedId = matches.FirstOrDefault()?.Id ?? 0;
+            if (matches.Count > 0 && (confirmed?.Id != checkedId || confirmed.Revision != matches[0].Revision))
+            {
+                shell.LinkTickets(matches);
+                foreach (var match in matches) RepeatCallTickets.Add(match);
+                _repeatDraft = draft;
+                RepeatWarning = true;
+                RepeatCallStatus = "Уже есть открытая заявка. Выберите её в списке или оформите другую.";
+                return;
+            }
+        }
         var request = new CreateTicketRequest(
             house.Id,
-            NewTicketFault.Trim(),
+            fault,
             (NewTicketKind?.Value ?? TicketKind.Antenna).ToString(),
             subscriber?.Id,
             section,
             apartment,
             string.IsNullOrWhiteSpace(NewTicketPhone) ? subscriber?.Phone ?? "" : NewTicketPhone.Trim(),
-            (NewTicketMechanic ?? "").Trim());
-        var user = shell.User;
-        var module = shell.Module;
-        var draft = CaptureNewTicketDraft();
+            (NewTicketMechanic ?? "").Trim(), CheckedOpenTicketId: checkedId);
         await shell.Save(async () =>
         {
             var number = await shell.Store.AcceptTicketAsync(request, user);
@@ -836,7 +994,8 @@ public sealed partial class TicketsViewModel(MainViewModel shell) : ObservableOb
             ClearRepeatCallTickets();
             if (CaptureNewTicketDraft() == draft) DiscardNewTicketDraft();
             SelectedTicket = Tickets.FirstOrDefault(t => t.Number == number);
-            shell.Status = $"Принята заявка № {number}.";
+            shell.Status = $"Принята заявка № {number}." + (SelectedTicket is null
+                ? " Она не видна в журнале. Проверьте период и фильтры." : "");
             shell.Module = AppModule.Disp;
         });
     }

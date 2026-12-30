@@ -47,7 +47,7 @@
         </StackPanel>
         <StackPanel Margin="0,0,10,0">
           <TextBlock Classes="hint" Text="Адрес: улица, дом" />
-          <TextBox Classes="cell" Width="220" MaxLength="200" Text="{Binding AddressFilter}" PlaceholderText="например, Ленина 12" />
+          <TextBox Classes="cell" Width="182" MaxLength="200" Text="{Binding AddressFilter}" PlaceholderText="например, Ленина 12" />
         </StackPanel>
         <StackPanel Margin="0,0,10,0">
           <TextBlock Classes="hint" Text="Судебный приказ" />
@@ -57,7 +57,7 @@
           <TextBlock Classes="hint" Text="Клиенты" />
           <ComboBox Classes="cell" Width="110" ItemsSource="{Binding ClientFilters}" SelectedItem="{Binding ClientFilter}" />
         </StackPanel>
-        <CheckBox Content="Все дела, включая погашенные" IsChecked="{Binding ShowCourtHistory}"
+        <CheckBox Content="Включая погашенные дела" IsChecked="{Binding ShowCourtHistory}"
                   VerticalAlignment="Bottom" Margin="8,0,0,0" ToolTip.Tip="Все судебные дела, включая погашенные" />
       </WrapPanel>
       <TextBlock Text="{Binding FilterError}" IsVisible="{Binding FilterError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" Foreground="#A11C2B" TextWrapping="Wrap" Margin="0,6,0,0" />
@@ -90,7 +90,7 @@
           <DataGridTextColumn Header="Клиент" Binding="{Binding ClientKind}" Width="90" />
           <DataGridTextColumn Header="Адрес" Binding="{Binding Address}" Width="280" />
           <DataGridTextColumn Header="Долг" Binding="{Binding DebtText}" Width="100" />
-          <DataGridTextColumn Header="Неоплачено мес." Binding="{Binding Unpaid}" Width="140" />
+          <DataGridTextColumn Header="Месяцев долга" Binding="{Binding Unpaid}" Width="140" />
           <DataGridTemplateColumn Header="Последняя оплата" Width="200">
             <DataGridTemplateColumn.CellTemplate>
               <DataTemplate x:DataType="vm:DebtorRow">
