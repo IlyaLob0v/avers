@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Security.Claims;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -19,6 +20,13 @@ public static class DesktopEndpoints
         var api = app.MapGroup("/api").WithTags("Настольная программа").RequireAuthorization();
 
         api.MapGet("/desktop/snapshot", Snapshot);
+        api.MapGet("/desktop/build", (HttpResponse response) =>
+        {
+            response.Headers.CacheControl = "no-store";
+            var assembly = typeof(DesktopEndpoints).Assembly;
+            return TypedResults.Json(assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
+                ?? assembly.GetName().Version?.ToString(3));
+        });
         api.MapPut("/houses/{id:int}/passport", SavePassport).RequireAuthorization(Policies.HousesEdit);
     }
 

@@ -8,15 +8,39 @@
   <StackPanel Margin="16,0,16,12">
     <Grid ColumnDefinitions="*,320">
       <HeaderedContentControl Classes="group" Margin="0,0,10,0" Header="Сотрудники">
-        <DataGrid ctl:GridTone.Enabled="True" Height="250" ItemsSource="{Binding Employees}" SelectedItem="{Binding SelectedEmployee}"
+        <DataGrid ctl:GridTone.Enabled="True" Height="250" RowHeight="NaN" ItemsSource="{Binding Employees}" SelectedItem="{Binding SelectedEmployee}"
                   AutoGenerateColumns="False" IsReadOnly="True">
           <DataGrid.Columns>
-            <DataGridTextColumn Header="Логин" Binding="{Binding Login}" Width="90" />
-            <DataGridTextColumn Header="Фамилия И.О." Binding="{Binding DisplayName}" Width="150" />
-            <DataGridTextColumn Header="Роль" Binding="{Binding RoleTitle}" Width="215" />
-            <DataGridTextColumn Header="Отдел" Binding="{Binding Department}" Width="140" />
-            <DataGridTextColumn Header="Л/с" Binding="{Binding Account}" Width="50" />
-            <DataGridTextColumn Header="Состояние" Binding="{Binding State}" Width="*" />
+            <DataGridTemplateColumn Header="Логин" Width="80*" MinWidth="80" SortMemberPath="Login">
+              <DataGridTemplateColumn.CellTemplate><DataTemplate x:DataType="vm:EmployeeRow">
+                <TextBlock Text="{Binding Login}" TextWrapping="Wrap" Margin="5,3" VerticalAlignment="Center" />
+              </DataTemplate></DataGridTemplateColumn.CellTemplate>
+            </DataGridTemplateColumn>
+            <DataGridTemplateColumn Header="Сотрудник" Width="120*" MinWidth="120" SortMemberPath="DisplayName">
+              <DataGridTemplateColumn.CellTemplate><DataTemplate x:DataType="vm:EmployeeRow">
+                <TextBlock Text="{Binding DisplayName}" TextWrapping="Wrap" Margin="5,3" VerticalAlignment="Center" />
+              </DataTemplate></DataGridTemplateColumn.CellTemplate>
+            </DataGridTemplateColumn>
+            <DataGridTemplateColumn Header="Роль" Width="136*" MinWidth="136" SortMemberPath="RoleTitle">
+              <DataGridTemplateColumn.CellTemplate><DataTemplate x:DataType="vm:EmployeeRow">
+                <TextBlock Text="{Binding RoleTitle}" TextWrapping="Wrap" Margin="5,3" VerticalAlignment="Center" />
+              </DataTemplate></DataGridTemplateColumn.CellTemplate>
+            </DataGridTemplateColumn>
+            <DataGridTemplateColumn Header="Отдел" Width="109*" MinWidth="109" SortMemberPath="Department">
+              <DataGridTemplateColumn.CellTemplate><DataTemplate x:DataType="vm:EmployeeRow">
+                <TextBlock Text="{Binding Department}" TextWrapping="Wrap" Margin="5,3" VerticalAlignment="Center" />
+              </DataTemplate></DataGridTemplateColumn.CellTemplate>
+            </DataGridTemplateColumn>
+            <DataGridTemplateColumn Header="Счёт" Width="56*" MinWidth="56" SortMemberPath="Account">
+              <DataGridTemplateColumn.CellTemplate><DataTemplate x:DataType="vm:EmployeeRow">
+                <TextBlock Text="{Binding Account}" TextWrapping="Wrap" Margin="5,3" VerticalAlignment="Center" />
+              </DataTemplate></DataGridTemplateColumn.CellTemplate>
+            </DataGridTemplateColumn>
+            <DataGridTemplateColumn Header="Состояние" Width="92*" MinWidth="92" SortMemberPath="State">
+              <DataGridTemplateColumn.CellTemplate><DataTemplate x:DataType="vm:EmployeeRow">
+                <TextBlock Text="{Binding State}" TextWrapping="Wrap" Margin="5,3" VerticalAlignment="Center" />
+              </DataTemplate></DataGridTemplateColumn.CellTemplate>
+            </DataGridTemplateColumn>
           </DataGrid.Columns>
         </DataGrid>
       </HeaderedContentControl>
@@ -56,7 +80,7 @@
     </Grid>
 
     <TextBlock Classes="hint" Margin="0,10,0,0" TextWrapping="Wrap"
-               Text="Вместо скрытого режима «Администратор» (Alt+Backspace) — явные права. Редактирование лицевого счёта выдаётся отдельно." />
+               Text="Права по ролям. В таблице сотрудников «Счёт» означает право менять данные абонента и принимать оплату." />
     <DataGrid Margin="0,8,0,0" Height="220" ItemsSource="{Binding AccessRows}" AutoGenerateColumns="False" IsReadOnly="True">
       <DataGrid.Columns>
         <DataGridTextColumn Header="Роль" Binding="{Binding Role}" Width="220" />

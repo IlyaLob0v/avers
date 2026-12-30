@@ -113,36 +113,38 @@ public sealed partial class MainViewModel : ObservableObject
 
     public string WindowTitle => Module switch
     {
-        AppModule.Abon => HasSelectedSubscriber ? $"Абонент · {SelectedSubscriber!.Account}" : "Поиск абонента",
+        AppModule.Abon => HasSelectedSubscriber ? $"Лицевой счёт · {SelectedSubscriber!.Account}" : "Поиск абонента",
         AppModule.Disp => $"Приём заявок от населения · {_today:dd.MM.yyyy}",
         AppModule.Ticket => TicketsScreen.SelectedTicket is not { } t ? "Заявка" : $"Заявка № {t.Number} от {t.Date:dd.MM.yyyy}",
         AppModule.Anten => IsHouseList ? "Дома Аверса" : SelectedHouse is null ? "Паспорт дома" : $"Паспорт дома · {SelectedHouse.AddressLine}",
         AppModule.AntenInfo => "Сведения по антенне / дому",
         AppModule.Scheme => SelectedHouse is null ? "Схема СКПТ" : $"Схема СКПТ · {SelectedHouse.AddressLine}",
-        AppModule.Subscriber => SelectedSubscriber?.FullName ?? "Карточка абонента",
+        AppModule.Subscriber => "Данные и договор",
         AppModule.PrDubl => "Данные о платежах по единым квитанциям",
         AppModule.Contract => SelectedHouse is null ? "Договоры" : $"Договоры · {SelectedHouse.AddressLine}",
         AppModule.Print => "Печать документов абонента",
-        AppModule.Ppr => "Сервис → Графики ППР",
-        AppModule.Legal => "Должники · юристы, суд",
+        AppModule.Ppr => "План и выполнение работ",
+        AppModule.Legal => "Задолженность и судебные дела",
         AppModule.Claim => "Досудебное уведомление",
         AppModule.Reports => "Отчёты · Excel",
         AppModule.Finance => "Реестры ОЭК",
         AppModule.Phonebook => "Словарь",
         AppModule.Domofo => SelectedHouse is null ? "Домофон" : $"Домофон · {SelectedHouse.AddressLine}",
-        AppModule.Reader => "Просмотр дома — без правки",
-        AppModule.Access => "Права доступа",
+        AppModule.Reader => "Заявки и оборудование",
+        AppModule.Access => "Сотрудники и роли",
         AppModule.ChangeLog => "Журнал изменений",
         _ => "Аверс"
     };
 
     public string WorkDateText => _today.ToString("dd.MM.yyyy");
-    public string FaultBanner => SelectedHouse is { OpenFault: not null } h
-        ? $"Неустранённая неисправность СКПТ: {h.OpenFault}. Причина: {h.OpenFaultReason}. План устранения: {h.OpenFaultPlannedFix:dd.MM.yyyy}."
-          + (FaultOverdue ? " Срок устранения прошёл." : "")
+    public bool HasFault => !string.IsNullOrWhiteSpace(SelectedHouse?.OpenFault);
+    public bool FaultOverdue => HasFault && SelectedHouse?.OpenFaultPlannedFix is { } plan && plan < _today;
+    public string FaultBanner => HasFault && SelectedHouse is { } h
+        ? (FaultOverdue ? "Срок устранения прошёл. " : "")
+          + $"Неисправность СКПТ: {h.OpenFault}"
+          + (string.IsNullOrWhiteSpace(h.OpenFaultReason) ? "" : $" · Причина: {h.OpenFaultReason}")
+          + (h.OpenFaultPlannedFix is { } date ? $" · План устранения: {date:dd.MM.yyyy}" : "")
         : "";
-    public bool FaultOverdue => SelectedHouse is { OpenFault: not null, OpenFaultPlannedFix: { } plan } && plan < _today;
-    public bool HasFault => !string.IsNullOrWhiteSpace(FaultBanner);
     public string ChargedText => Money(SelectedSubscriber is null ? 0 : Billing.Charged(DuePayments));
     public string PaidText => Money(SelectedSubscriber is null ? 0 : Billing.Paid(DuePayments));
     private decimal DueBalance => Billing.Balance(DuePayments);
@@ -153,7 +155,7 @@ public sealed partial class MainViewModel : ObservableObject
     public string ToPayText => SelectedCardPayment?.Payment is { } p
         ? Money(p.Tariff)
         : "";
-    public string PaymentsCaption => $"Платежи {CardPaymentYear ?? _today.Year} · тариф / источник / сумма / дата опл.";
+    public string PaymentsCaption => $"Оплата за {CardPaymentYear ?? _today.Year} год";
     public string HouseCaption => SelectedHouse is null ? "" : SelectedHouse.AddressLine;
     public string HouseStats => SelectedHouse is null ? "" :
         $"{SelectedHouse.Floors} этажей · {SelectedHouse.Entrances} подъезда · {SelectedHouse.Risers} стояков · {SelectedHouse.Apartments} кв. · зона {SelectedHouse.Zone} · {(SelectedHouse.Serviced ? "на обслуживании" : "снят")} · индекс {SelectedHouse.PzhreuIndex} · счёт {SelectedHouse.PzhreuAccount}";
@@ -431,6 +433,9 @@ public sealed partial class MainViewModel : ObservableObject
 
     partial void OnModuleChanged(AppModule value)
     {
+        // Пустая форма не должна переносить адрес предыдущего звонка в следующий.
+        if (value != AppModule.Disp && TicketsScreen.IsNewTicketOpen && !TicketsScreen.HasNewTicketDraft)
+            TicketsScreen.DiscardNewTicketDraft();
         _ = LoadHouseTicketsAsync();
         ContractsScreen.RefreshContractDocumentContext();
         if (value == AppModule.Reader) _ = LoadReaderTicketsAsync(force: true);
@@ -564,7 +569,7 @@ public sealed partial class MainViewModel : ObservableObject
         PaymentRows.Add(new PaymentGridRow("Тариф", pays.Select(p => p?.Tariff.ToString("N2") ?? "").ToArray()));
         PaymentRows.Add(new PaymentGridRow("Источник", pays.Select(p => p?.Source ?? "").ToArray()));
         PaymentRows.Add(new PaymentGridRow("Сумма", pays.Select(p => p?.Amount?.ToString("N2") ?? "").ToArray()));
-        PaymentRows.Add(new PaymentGridRow("Дата опл.", pays.Select(p => p?.PaidAt?.ToString("dd.MM") ?? "").ToArray()));
+        PaymentRows.Add(new PaymentGridRow("Дата оплаты", pays.Select(p => p?.PaidAt?.ToString("dd.MM") ?? "").ToArray()));
         PaymentRows.Add(new PaymentGridRow("Внёс", pays.Select(p => p?.RecordedBy ?? "").ToArray()));
     }
 

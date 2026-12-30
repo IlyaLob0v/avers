@@ -2,34 +2,44 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Avers.Desktop.ViewModels"
              x:Class="Avers.Desktop.Views.PaymentEditorView" x:DataType="vm:MainViewModel">
-  <StackPanel Margin="0,6,0,8" Spacing="6">
+  <UserControl.Styles>
+    <Style Selector="TextBlock.hint">
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="Foreground" Value="{StaticResource Ink}" />
+    </Style>
+  </UserControl.Styles>
+  <StackPanel Margin="0,2,0,6" Spacing="4">
     <WrapPanel Orientation="Horizontal" IsVisible="{Binding !RequiresPaymentCheck}">
       <StackPanel Margin="0,0,8,6"><TextBlock Classes="hint" Text="Год начисления" />
         <ComboBox MinWidth="90" ItemsSource="{Binding CardPaymentYears}" SelectedItem="{Binding CardPaymentYear}" />
       </StackPanel>
       <StackPanel Margin="0,0,8,6"><TextBlock Classes="hint" Text="Месяц начисления" />
-        <ComboBox MinWidth="150" ItemsSource="{Binding CardPayments}" SelectedItem="{Binding SelectedCardPayment}">
+        <ComboBox MinWidth="135" ItemsSource="{Binding CardPayments}" SelectedItem="{Binding SelectedCardPayment}">
           <ComboBox.ItemTemplate><DataTemplate x:DataType="vm:CardPaymentRow"><TextBlock Text="{Binding Month}" /></DataTemplate></ComboBox.ItemTemplate>
         </ComboBox>
       </StackPanel>
       <StackPanel Margin="0,0,8,6"><TextBlock Classes="hint" Text="Сумма, ₽" />
-        <TextBox Width="115" Text="{Binding PaymentAmount}" PlaceholderText="{Binding ToPayText}" IsReadOnly="{Binding !CanEditCard}" />
+        <TextBox Width="115" Text="{Binding PaymentAmount}" PlaceholderForeground="{StaticResource Caption}" PlaceholderText="{Binding ToPayText}" IsReadOnly="{Binding !CanEditCard}" />
       </StackPanel>
       <StackPanel Margin="0,0,8,6"><TextBlock Classes="hint" Text="Дата оплаты" />
         <TextBox x:Name="PaymentDate" Width="115" Text="{Binding PaymentDate}" IsReadOnly="{Binding !CanEditCard}" />
       </StackPanel>
+    </WrapPanel>
+    <WrapPanel IsVisible="{Binding !RequiresPaymentCheck}">
       <StackPanel Margin="0,0,8,6"><TextBlock Classes="hint" Text="Источник" />
         <TextBox x:Name="PaymentSource" Width="130" Text="{Binding PaymentSource}" IsReadOnly="{Binding !CanEditCard}" />
       </StackPanel>
-      <StackPanel Margin="0,0,8,6"><TextBlock Classes="hint" Text="Плательщик, если другой" />
-        <TextBox x:Name="PaymentPayer" Width="225" Text="{Binding PaymentPayerName}" PlaceholderText="пусто — сам абонент" IsReadOnly="{Binding !CanEditCard}" />
+      <StackPanel Margin="0,0,8,6"><TextBlock Classes="hint" Text="Другой плательщик" />
+        <TextBox x:Name="PaymentPayer" Width="194" Text="{Binding PaymentPayerName}" PlaceholderForeground="{StaticResource Muted}" PlaceholderText="Сам абонент" IsReadOnly="{Binding !CanEditCard}" />
       </StackPanel>
       <Button Classes="primary" VerticalAlignment="Bottom" Margin="0,0,0,6" Content="Внести оплату" Command="{Binding RecordPaymentCommand}" IsEnabled="{Binding CanEditCard}" />
     </WrapPanel>
     <TextBlock IsVisible="{Binding RequiresPaymentCheck}" Text="Сначала проверьте результат предыдущей оплаты. Проверка не вносит деньги." TextWrapping="Wrap" />
     <Button Classes="primary" IsVisible="{Binding RequiresPaymentCheck}" Content="Проверить оплату" Command="{Binding RecordPaymentCommand}" IsEnabled="{Binding CanEditCard}" />
-    <TextBlock IsVisible="{Binding !RequiresPaymentCheck}" Classes="hint" Text="{Binding PaymentTargetHint}" TextWrapping="Wrap" />
-    <TextBlock IsVisible="{Binding !RequiresPaymentCheck}" Classes="hint" Text="{Binding PaymentConfirmHint}" TextWrapping="Wrap" />
-    <TextBlock Text="{Binding PaymentStatus}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+    <WrapPanel IsVisible="{Binding !RequiresPaymentCheck}">
+      <TextBlock Classes="hint" Text="{Binding PaymentTargetHint}" TextWrapping="Wrap" Margin="0,0,6,0" />
+      <TextBlock Classes="hint" Text="{Binding PaymentConfirmHint}" TextWrapping="Wrap" />
+    </WrapPanel>
+    <TextBlock IsVisible="{Binding PaymentStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" Text="{Binding PaymentStatus}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
   </StackPanel>
 </UserControl>

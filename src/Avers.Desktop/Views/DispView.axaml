@@ -7,8 +7,8 @@
              x:DataType="vm:TicketsViewModel">
   <UserControl.Styles>
     <Style Selector="StackPanel.f > TextBlock">
-      <Setter Property="FontSize" Value="12" />
-      <Setter Property="Foreground" Value="{StaticResource Muted}" />
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="Foreground" Value="{StaticResource Ink}" />
     </Style>
     <Style Selector="WrapPanel > StackPanel.f">
       <Setter Property="Margin" Value="0,0,12,4" />
@@ -30,12 +30,25 @@
   </UserControl.Styles>
 
   <Grid RowDefinitions="Auto,Auto,Auto,*" Margin="16,0,16,12">
-    <WrapPanel Margin="0,0,0,8" IsVisible="{Binding !IsNewTicketOpen}">
-      <Button Classes="primary" Content="Новая заявка" Command="{Binding ShowNewTicketCommand}" IsVisible="{Binding CanAcceptTickets}" />
-      <Button Content="Открыть заявку" Command="{Binding OpenTicketCommand}" />
-      <Button Content="Паспорт дома" Command="{Binding OpenTicketHouseCommand}" />
-      <Button Content="Печать наряд-заказа" Command="{Binding PrintWorkOrderCommand}" />
-    </WrapPanel>
+    <StackPanel Margin="0,0,0,8" IsVisible="{Binding !IsNewTicketOpen}">
+      <WrapPanel IsVisible="{Binding HasPrintQuestion}" Margin="0,0,0,4">
+        <TextBlock Text="{Binding PrintQuestion}" VerticalAlignment="Center" FontWeight="SemiBold" Margin="0,0,12,0"/>
+        <Button Content="Да, отметить печать" Command="{Binding ConfirmPrintCommand}" />
+        <Button Content="Нет, не отмечать" Command="{Binding DismissPrintCommand}" />
+      </WrapPanel>
+      <WrapPanel>
+        <Button Classes="primary" Content="Новая заявка" Command="{Binding ShowNewTicketCommand}" IsVisible="{Binding CanAcceptTickets}" />
+        <Button Content="Открыть заявку" Command="{Binding OpenTicketCommand}" />
+        <Button Content="Паспорт дома" Command="{Binding OpenTicketHouseCommand}" />
+        <WrapPanel IsVisible="{Binding !HasPrintQuestion}">
+          <Border Width="1" Margin="4,3,12,3" Background="{StaticResource FieldBorder}" />
+          <Button Content="Печать заявки" Command="{Binding PrintWorkOrderCommand}" />
+          <Button Content="Печать реестра" Command="{Binding PrintBatchCommand}" CommandParameter="journal" IsVisible="{Binding CanAcceptTickets}" ToolTip.Tip="Список заявок по отбору без отметки о выдаче нарядов" />
+          <Button Content="Все по отбору" Command="{Binding PrintBatchCommand}" CommandParameter="all" IsVisible="{Binding CanAcceptTickets}" ToolTip.Tip="Открыть один PDF со всеми нарядами по выбранным фильтрам" />
+          <Button Content="Только ненапечатанные" Command="{Binding PrintBatchCommand}" CommandParameter="remaining" IsVisible="{Binding CanAcceptTickets}" ToolTip.Tip="Напечатать новые и изменённые наряды по выбранным фильтрам" />
+        </WrapPanel>
+      </WrapPanel>
+    </StackPanel>
 
     <Border x:Name="NewTicketPanel" Grid.Row="1" Classes="card" Margin="0,0,0,8" IsVisible="{Binding IsNewTicketOpen}">
       <DockPanel>
@@ -48,7 +61,7 @@
         <ScrollViewer x:Name="NewTicketFields" AllowAutoHide="False">
         <StackPanel Spacing="6" Margin="0,0,6,0">
           <Border Classes="warn" IsVisible="{Binding HasNewTicketHouseFault}"><TextBlock Text="{Binding NewTicketHouseFaultText}" TextWrapping="Wrap" /></Border>
-          <Grid ColumnDefinitions="3*,100,128,90,160">
+          <Grid ColumnDefinitions="3*,96,138,88,76,166">
             <StackPanel Classes="f">
               <TextBlock Text="Улица" />
               <ComboBox Classes="cell" HorizontalAlignment="Stretch" ItemsSource="{Binding Shell.Streets}" SelectedItem="{Binding NewTicketStreet}">
@@ -63,21 +76,41 @@
             </StackPanel>
             <StackPanel Grid.Column="2" Classes="f" Margin="8,0,0,0"><TextBlock Text="Подъезд / секция" /><TextBox x:Name="NewTicketSection" Classes="cell" Text="{Binding NewTicketSection}" /></StackPanel>
             <StackPanel Grid.Column="3" Classes="f" Margin="8,0,0,0"><TextBlock Text="Квартира" /><TextBox x:Name="NewTicketApartment" Classes="cell" Text="{Binding NewTicketApartment}" /></StackPanel>
-            <StackPanel Grid.Column="4" Classes="f" Margin="8,0,0,0"><TextBlock Text="Вид заявки" /><ComboBox Classes="cell" HorizontalAlignment="Stretch" ItemsSource="{Binding NewTicketKinds}" SelectedItem="{Binding NewTicketKind}" /></StackPanel>
+            <StackPanel Grid.Column="4" Classes="f" Margin="8,0,0,0"><TextBlock Text="Этаж" /><TextBox Classes="cell" Text="{Binding Floor}" MaxLength="5" AutomationProperties.Name="Этаж" /></StackPanel>
+            <StackPanel Grid.Column="5" Classes="f" Margin="8,0,0,0"><TextBlock Text="Вид заявки" /><ComboBox Classes="cell" HorizontalAlignment="Stretch" ItemsSource="{Binding NewTicketKinds}" SelectedItem="{Binding NewTicketKind}" /></StackPanel>
           </Grid>
-          <StackPanel Classes="f">
-            <TextBlock Text="Описание неисправности — обязательно" />
-            <TextBox x:Name="NewTicketFault" Classes="cell" MinHeight="44" MaxHeight="90" TextWrapping="Wrap" AcceptsReturn="True" Text="{Binding NewTicketFault}" PlaceholderText="Что случилось, где и при каких условиях — со слов заявителя" />
-          </StackPanel>
-          <Grid ColumnDefinitions="*,*">
-            <StackPanel Classes="f"><TextBlock Text="Телефон заявителя" /><TextBox x:Name="NewTicketPhone" Classes="cell" Text="{Binding NewTicketPhone}" PlaceholderText="Телефон для связи по этой заявке" /></StackPanel>
-            <StackPanel Grid.Column="1" Classes="f" Margin="12,0,0,0">
-              <TextBlock Text="Ответственный — можно назначить позднее" />
+          <Grid ColumnDefinitions="*,210,240">
+            <StackPanel Classes="f">
+              <TextBlock Text="Неисправность или работа (обязательно)" />
+              <DockPanel>
+                <ComboBox DockPanel.Dock="Right" x:Name="TypicalJob" Classes="cell" Margin="6,0,0,0" Width="155"
+                          PlaceholderText="Вид работы" ItemsSource="{Binding TypicalJobs}" SelectionChanged="OnJobSelected"
+                          AutomationProperties.Name="Добавить типовую работу в описание" />
+                <TextBox x:Name="NewTicketFault" Classes="cell" MaxHeight="90" TextWrapping="Wrap" AcceptsReturn="True" Text="{Binding NewTicketFault}" PlaceholderText="Что произошло?" />
+              </DockPanel>
+            </StackPanel>
+            <StackPanel Grid.Column="1" Classes="f" Margin="8,0,0,0"><TextBlock Text="Телефон заявителя" /><TextBox x:Name="NewTicketPhone" Classes="cell" Text="{Binding NewTicketPhone}" MaxLength="40" /></StackPanel>
+            <StackPanel Grid.Column="2" Classes="f" Margin="8,0,0,0">
+              <TextBlock Text="Ответственный" />
               <AutoCompleteBox x:Name="NewTicketMechanic" Classes="cell" ItemsSource="{Binding MechanicNames}" Text="{Binding NewTicketMechanic}" FilterMode="ContainsOrdinal" MinimumPrefixLength="0" PlaceholderText="Не назначен" />
             </StackPanel>
           </Grid>
-          <TextBlock Classes="hint" Text="{Binding NewTicketDueText}" TextWrapping="Wrap" />
-          <TextBlock x:Name="RepeatStatus" Classes="hint" Text="{Binding RepeatCallStatus}" TextWrapping="Wrap" />
+          <Grid ColumnDefinitions="170,*,Auto">
+            <StackPanel Classes="f"><TextBlock Text="Время визита" /><ComboBox Classes="cell" HorizontalAlignment="Stretch" ItemsSource="{Binding VisitTimes}" SelectedItem="{Binding VisitTime}" /></StackPanel>
+            <StackPanel Grid.Column="1" Classes="f" Margin="8,0" IsVisible="{Binding HasChannels}">
+              <TextBlock Text="Неисправные каналы" />
+              <Grid ColumnDefinitions="*,165,Auto">
+                <TextBox Classes="cell" Text="{Binding Channels}" IsEnabled="{Binding !AllChannels}" PlaceholderText="Названия или номера" />
+                <ComboBox Grid.Column="1" Margin="6,0" Classes="cell" HorizontalAlignment="Stretch" PlaceholderText="Добавить канал" ItemsSource="{Binding ChannelNames}" IsEnabled="{Binding !AllChannels}" SelectionChanged="OnChannelSelected" />
+                <CheckBox Grid.Column="2" Content="Все каналы" IsChecked="{Binding AllChannels}" />
+              </Grid>
+            </StackPanel>
+            <TextBlock Grid.Column="2" VerticalAlignment="Bottom" Margin="8,0,0,6" Text="{Binding NewTicketDueText}" />
+          </Grid>
+          <DockPanel IsVisible="{Binding RepeatCallStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+            <Button DockPanel.Dock="Right" Content="Оформить другую заявку" IsVisible="{Binding RepeatWarning}" Command="{Binding AcceptTicketCommand}" CommandParameter="distinct" />
+            <TextBlock x:Name="RepeatStatus" Classes.warn="{Binding RepeatWarning}" FontWeight="SemiBold" AutomationProperties.LiveSetting="Polite" Text="{Binding RepeatCallStatus}" TextWrapping="Wrap" />
+          </DockPanel>
           <ItemsControl ItemsSource="{Binding RepeatCallTickets}">
             <ItemsControl.ItemTemplate>
               <DataTemplate x:DataType="d:WorkTicket">
@@ -86,7 +119,7 @@
                     <TextBlock DockPanel.Dock="Left" Text="{Binding Number, StringFormat='№ {0}'}" Margin="0,0,8,0" />
                     <TextBlock DockPanel.Dock="Left" Text="{Binding Apartment, StringFormat='Кв. {0}'}" Margin="0,0,8,0" />
                     <TextBlock DockPanel.Dock="Left" Text="{Binding StatusDescription}" Margin="0,0,8,0" />
-                    <TextBlock Text="{Binding Fault}" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Text="{Binding Fault}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Fault}" />
                   </DockPanel>
                 </Button>
               </DataTemplate>
@@ -114,7 +147,7 @@
           <WrapPanel>
             <StackPanel Classes="f"><TextBlock Text="Где искать" /><ComboBox Classes="cell" Width="155" ItemsSource="{Binding TicketScopes}" SelectedItem="{Binding ScopeFilter}" /></StackPanel>
             <StackPanel Classes="f">
-              <TextBlock Text="Улица / дом для отбора" />
+              <TextBlock Text="Улица и дом" />
               <StackPanel Orientation="Horizontal" Spacing="6">
                 <ComboBox Classes="cell" Width="180" ItemsSource="{Binding Shell.Streets}" SelectedItem="{Binding Shell.SelectedStreet}">
                   <ComboBox.ItemTemplate><DataTemplate x:DataType="d:Street"><TextBlock Text="{Binding Name}" /></DataTemplate></ComboBox.ItemTemplate>
@@ -127,9 +160,9 @@
             <StackPanel Classes="f"><TextBlock Text="Вид" /><ComboBox Classes="cell" Width="135" ItemsSource="{Binding TicketKinds}" SelectedItem="{Binding KindFilter}" /></StackPanel>
             <StackPanel Classes="f"><TextBlock Text="Состояние" /><ComboBox Classes="cell" Width="125" ItemsSource="{Binding TicketStatuses}" SelectedItem="{Binding StatusFilter}" /></StackPanel>
             <StackPanel Classes="f">
-              <TextBlock Text="Поиск: №, фамилия, неисправность, механик" />
-              <TextBox x:Name="JournalSearch" Classes="cell" MinWidth="240" Text="{Binding TicketSearch}"
-                       AutomationProperties.Name="Поиск по журналу заявок" PlaceholderText="Поиск по журналу (Ctrl+F)" />
+              <TextBlock Text="Поиск по журналу  ·  Ctrl+F" />
+              <TextBox x:Name="JournalSearch" Classes="cell" Width="195" Text="{Binding TicketSearch}"
+                       AutomationProperties.Name="Поиск по журналу заявок" PlaceholderText="№, фамилия, поломка…" ToolTip.Tip="Номер, фамилия, неисправность или механик" />
             </StackPanel>
           </WrapPanel>
           <WrapPanel VerticalAlignment="Center">
@@ -175,11 +208,11 @@
 
     <Grid Grid.Row="3" RowDefinitions="Auto,*">
       <WrapPanel Margin="0,0,0,6">
-        <TextBlock Text="Журнал заявок" FontWeight="SemiBold" />
+        <TextBlock Text="Журнал заявок" FontWeight="SemiBold" Foreground="{StaticResource Caption}" />
         <TextBlock Classes="hint" Margin="12,0,0,0" Text="{Binding TicketCountText}" />
         <TextBlock Classes="hint" Margin="12,0,0,0" Text="{Binding TicketPeriodText}" />
       </WrapPanel>
-      <DataGrid x:Name="TicketJournal" Grid.Row="1" MinHeight="100" ctl:GridTone.Enabled="True" ctl:GridTone.Selector="{Binding TicketTone}"
+      <DataGrid x:Name="TicketJournal" RowHeight="NaN" Grid.Row="1" MinHeight="100" ctl:GridTone.Enabled="True" ctl:GridTone.Selector="{Binding TicketTone}"
                 ItemsSource="{Binding Tickets}" SelectedItem="{Binding JournalSelectedTicket}" AutoGenerateColumns="False" IsReadOnly="True"
                 DoubleTapped="OnTicketDoubleTapped" AutomationProperties.Name="Журнал заявок">
         <DataGrid.KeyBindings><KeyBinding Gesture="Enter" Command="{Binding OpenTicketCommand}" /></DataGrid.KeyBindings>
@@ -187,14 +220,38 @@
           <DataGridTextColumn Header="№" Binding="{Binding Number}" Width="65" />
           <DataGridTextColumn Header="Дата" Binding="{Binding Date, Mode=OneWay, StringFormat='{}{0:dd.MM.yyyy}'}" Width="95" />
           <DataGridTextColumn Header="Время" Binding="{Binding Time, Mode=OneWay}" Width="60" />
-          <DataGridTextColumn Header="Улица" Binding="{Binding House.Street.Name}" Width="110" />
+          <DataGridTemplateColumn Header="Улица" Width="1.2*" MinWidth="100" SortMemberPath="House.Street.Name">
+            <DataGridTemplateColumn.CellTemplate>
+              <DataTemplate x:DataType="d:WorkTicket">
+                <TextBlock Text="{Binding House.Street.Name}" ToolTip.Tip="{Binding House.Street.Name}" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" Margin="5,3" VerticalAlignment="Center" />
+              </DataTemplate>
+            </DataGridTemplateColumn.CellTemplate>
+          </DataGridTemplateColumn>
           <DataGridTextColumn Header="Дом" Binding="{Binding House.Number}" Width="58" />
           <DataGridTextColumn Header="Под." Binding="{Binding Section}" Width="50" />
           <DataGridTextColumn Header="Кв." Binding="{Binding Apartment}" Width="50" />
-          <DataGridTextColumn Header="ФИО" Binding="{Binding Subscriber.ShortName}" Width="120" />
-          <DataGridTextColumn Header="Неисправность" Binding="{Binding Fault}" Width="*" MinWidth="110" />
-          <DataGridTextColumn Header="Ответственный" Binding="{Binding Mechanic}" Width="140" />
-          <DataGridTextColumn Header="Состояние" Binding="{Binding StatusDescription}" Width="100" />
+          <DataGridTemplateColumn Header="Абонент" Width="1.25*" MinWidth="105" SortMemberPath="Subscriber.ShortName">
+            <DataGridTemplateColumn.CellTemplate>
+              <DataTemplate x:DataType="d:WorkTicket">
+                <TextBlock Text="{Binding Subscriber.ShortName}" ToolTip.Tip="{Binding Subscriber.ShortName}" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" Margin="5,3" VerticalAlignment="Center" />
+              </DataTemplate>
+            </DataGridTemplateColumn.CellTemplate>
+          </DataGridTemplateColumn>
+          <DataGridTemplateColumn Header="Неисправность" Width="2.3*" MinWidth="145" SortMemberPath="Fault">
+            <DataGridTemplateColumn.CellTemplate>
+              <DataTemplate x:DataType="d:WorkTicket">
+                <TextBlock Text="{Binding Fault}" ToolTip.Tip="{Binding Fault}" TextWrapping="Wrap" MaxLines="3" TextTrimming="CharacterEllipsis" Margin="5,3" VerticalAlignment="Center" />
+              </DataTemplate>
+            </DataGridTemplateColumn.CellTemplate>
+          </DataGridTemplateColumn>
+          <DataGridTemplateColumn Header="Ответственный" Width="1.55*" MinWidth="135" SortMemberPath="Mechanic">
+            <DataGridTemplateColumn.CellTemplate>
+              <DataTemplate x:DataType="d:WorkTicket">
+                <TextBlock Text="{Binding Mechanic}" ToolTip.Tip="{Binding Mechanic}" TextWrapping="Wrap" MaxLines="3" TextTrimming="CharacterEllipsis" Margin="5,3" VerticalAlignment="Center" />
+              </DataTemplate>
+            </DataGridTemplateColumn.CellTemplate>
+          </DataGridTemplateColumn>
+          <DataGridTextColumn Header="Состояние" Binding="{Binding StatusDescription}" Width="110" />
         </DataGrid.Columns>
       </DataGrid>
     </Grid>

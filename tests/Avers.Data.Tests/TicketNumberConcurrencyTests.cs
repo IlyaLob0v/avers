@@ -48,6 +48,26 @@ public class TicketNumberConcurrencyTests
     }
 
     [Fact]
+    public void SecondDispatcher_MustReviewNewTicket_AndStalePrintRollsBackWholeBatch()
+    {
+        using var database = new SqliteDatabase();
+        using var db = database.CreateContext();
+        var house = new House { Number = "1", Street = new Street { Name = "Тестовая" } };
+        db.Houses.Add(house);
+        db.SaveChanges();
+        var draft = new WorkTicket { HouseId = house.Id, Apartment = "8", Fault = "Помехи" };
+        var first = Tickets.TryAccept(db, draft, 0)!;
+        Assert.Null(Tickets.TryAccept(db, draft, 0));
+        var second = Tickets.TryAccept(db, draft, first.Id)!;
+        second.Fault = "Нет сигнала";
+        db.SaveChanges();
+        Assert.NotNull(Tickets.ConfirmPrint(db, new() { [first.Id] = 0, [second.Id] = 2 }, "АДС", DateTimeOffset.UtcNow));
+        Assert.False(db.Tickets.Any(t => t.PrintedRevision != null));
+        Assert.Null(Tickets.ConfirmPrint(db, new() { [first.Id] = 0, [second.Id] = 1 }, "АДС", DateTimeOffset.UtcNow));
+        Assert.Equal(2, db.Tickets.Count(t => t.PrintedRevision == t.Revision));
+    }
+
+    [Fact]
     public void FailedAccept_RollsBackAndReleasesNumber()
     {
         using var database = new SqliteDatabase();

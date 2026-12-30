@@ -368,11 +368,18 @@ public sealed class LocalStore(IDbContextFactory<AversDbContext> db, DateOnly to
         return error is null ? Task.CompletedTask : throw new StoreException(error);
     }
 
+    public Task ConfirmTicketPrintAsync(Dictionary<int, long> versions)
+    {
+        using var ctx = db.CreateDbContext();
+        var error = Tickets.ConfirmPrint(ctx, versions, ChangeLog.Who(ctx, _userId), DateTimeOffset.UtcNow);
+        return error is null ? Task.CompletedTask : throw new StoreException(error);
+    }
+
     public Task<int> AcceptTicketAsync(CreateTicketRequest request, AppUser user)
     {
         using var ctx = db.CreateDbContext();
         var now = DateTime.Now;
-        var ticket = Tickets.Accept(ctx, new WorkTicket
+        var ticket = Tickets.TryAccept(ctx, new WorkTicket
         {
             Date = Today,
             Time = new TimeOnly(now.Hour, now.Minute),
@@ -387,7 +394,7 @@ public sealed class LocalStore(IDbContextFactory<AversDbContext> db, DateOnly to
             RisersNote = request.RisersNote ?? "",
             AcceptedBy = user.DisplayName,
             AcceptedByUserId = user.Id
-        });
+        }, request.CheckedOpenTicketId) ?? throw new StoreException(Tickets.RepeatChanged);
         return Task.FromResult(ticket.Number);
     }
 

@@ -58,8 +58,8 @@ public sealed partial class MainViewModel
     }
 
     public string PaymentTargetHint => SelectedCardPayment is { Payment: var payment }
-        ? $"Период оплаты: {payment.Month:00}.{payment.Year}. " + (payment.Amount is null
-            ? "Один платёж на месяц; доплата за закрытый месяц пока недоступна."
-            : "Этот месяц уже оплачен. Выберите неоплаченный месяц; повторную оплату программа не запишет.")
-        : "Выберите год и месяц начисления. Исторический архив JACK доступен только для сверки.";
+        ? payment.Amount is null
+            ? $"Если сумма не указана, будет внесено {ToPayText} по тарифу."
+            : "Этот месяц уже оплачен. Выберите другой месяц."
+        : "Выберите год и месяц начисления.";
 }

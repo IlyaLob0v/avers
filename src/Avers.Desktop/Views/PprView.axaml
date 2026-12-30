@@ -61,18 +61,22 @@
     <DataGrid x:Name="Totals" DockPanel.Dock="Bottom" Margin="0,6,0,0" ItemsSource="{Binding PprTotals}" AutoGenerateColumns="False" IsReadOnly="True"
               HeadersVisibility="None" RowHeight="22">
       <DataGrid.Columns>
-        <DataGridTextColumn Binding="{Binding Title}" Width="364" FontWeight="Medium" />
-        <DataGridTextColumn Binding="{Binding Year}" Width="96" />
+        <DataGridTextColumn Binding="{Binding Title}" Width="308" FontWeight="Medium" />
+        <DataGridTextColumn Binding="{Binding Year}" Width="76" />
       </DataGrid.Columns>
     </DataGrid>
 
-    <DataGrid x:Name="Plan" ItemsSource="{Binding PprRows}" AutoGenerateColumns="False" IsReadOnly="True">
+    <DataGrid x:Name="Plan" RowHeight="NaN" ItemsSource="{Binding PprRows}" AutoGenerateColumns="False" IsReadOnly="True">
       <DataGrid.Columns>
-        <DataGridTextColumn Header="Адрес" Binding="{Binding Address}" Width="220" />
-        <DataGridTextColumn Header="Эт." Binding="{Binding Floors}" Width="46" />
-        <DataGridTextColumn Header="П." Binding="{Binding Entrances}" Width="46" />
-        <DataGridTextColumn Header="Кв." Binding="{Binding Apartments}" Width="52" />
-        <DataGridTextColumn Header="Выполнено" Binding="{Binding Done}" Width="96" />
+        <DataGridTemplateColumn Header="Адрес" SortMemberPath="Address" Width="174">
+          <DataGridTemplateColumn.CellTemplate><DataTemplate x:DataType="vm:PprRow">
+            <TextBlock Text="{Binding Address}" TextWrapping="Wrap" Margin="6,3" />
+          </DataTemplate></DataGridTemplateColumn.CellTemplate>
+        </DataGridTemplateColumn>
+        <DataGridTextColumn Header="Эт." Binding="{Binding Floors}" Width="42" />
+        <DataGridTextColumn Header="П." Binding="{Binding Entrances}" Width="42" />
+        <DataGridTextColumn Header="Кв." Binding="{Binding Apartments}" Width="50" />
+        <DataGridTextColumn Header="Итого" Binding="{Binding Done}" Width="76" />
       </DataGrid.Columns>
     </DataGrid>
   </DockPanel>

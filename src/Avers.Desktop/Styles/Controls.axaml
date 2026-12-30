@@ -55,7 +55,7 @@
     <Setter Property="Foreground" Value="{StaticResource Muted}" />
   </Style>
   <Style Selector="TextBlock.hint">
-    <Setter Property="FontSize" Value="12" />
+    <Setter Property="FontSize" Value="13" />
     <Setter Property="FontWeight" Value="Normal" />
     <Setter Property="Foreground" Value="{StaticResource Muted}" />
   </Style>
@@ -88,8 +88,9 @@
     <Setter Property="Cursor" Value="Hand" />
   </Style>
 
-  <!-- Поля ввода: белые, рамка #B9C1CD, скругление 3, синяя рамка в фокусе -->
+  <!-- Поля ввода: белые, контрастная рамка, скругление 3, синяя рамка в фокусе -->
   <Style Selector="TextBox">
+    <Setter Property="PlaceholderForeground" Value="{StaticResource Muted}" />
     <Setter Property="MinHeight" Value="26" />
     <Setter Property="Padding" Value="8,3" />
     <Setter Property="FontSize" Value="13" />
@@ -338,6 +339,17 @@
     <Setter Property="BorderThickness" Value="0,0,0,1" />
     <Setter Property="Padding" Value="8,0" />
   </Style>
+  <Style Selector="Border.navtitle">
+    <Setter Property="Padding" Value="0,3" />
+    <Setter Property="BorderThickness" Value="0,0,0,2" />
+  </Style>
+  <Style Selector="Border.navtitle.current">
+    <Setter Property="BorderBrush" Value="{StaticResource Accent}" />
+  </Style>
+  <Style Selector="Border.navtitle.current TextBlock">
+    <Setter Property="Foreground" Value="{StaticResource AccentSoftInk}" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
   <Style Selector="Button.mod">
     <Setter Property="Height" Value="39" />
     <Setter Property="Padding" Value="8,2,8,0" />
@@ -428,10 +440,10 @@
     <Setter Property="Padding" Value="12,8,12,10" />
     <Setter Property="Template">
       <ControlTemplate>
-        <Border BorderBrush="{StaticResource Edge}" BorderThickness="1" CornerRadius="4" Background="{StaticResource Panel}">
+        <Border BorderBrush="{StaticResource Edge}" BorderThickness="1" CornerRadius="6" Background="{StaticResource Panel}" ClipToBounds="True">
           <DockPanel>
-            <Border DockPanel.Dock="Top" MinHeight="34" Padding="12,4" BorderBrush="{StaticResource EdgeLight}" BorderThickness="0,0,0,1">
-              <ContentPresenter Content="{TemplateBinding Header}" VerticalAlignment="Center" FontWeight="SemiBold" />
+            <Border DockPanel.Dock="Top" MinHeight="34" Padding="12,4" Background="{StaticResource FaceLight}" BorderBrush="{StaticResource Edge}" BorderThickness="0,0,0,1">
+              <ContentPresenter Content="{TemplateBinding Header}" VerticalAlignment="Center" FontWeight="SemiBold" Foreground="{StaticResource Caption}" />
             </Border>
             <ContentPresenter Content="{TemplateBinding Content}" Padding="{TemplateBinding Padding}" />
           </DockPanel>

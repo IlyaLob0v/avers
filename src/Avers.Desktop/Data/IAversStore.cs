@@ -12,6 +12,7 @@ public interface IAversStore
 {
     /// <summary>Общая база на сервере: логин вводят руками, списка пользователей нет.</summary>
     bool IsShared { get; }
+    Task<string?> GetServerBuildAsync(CancellationToken ct) => Task.FromResult<string?>(null);
     PaymentJournal? PaymentJournal => null;
 
     /// <summary>Подпись на экране входа: где лежат данные.</summary>
@@ -165,6 +166,7 @@ public interface IAversStore
 
     /// <summary>Принимает заявку и возвращает её номер.</summary>
     Task<int> AcceptTicketAsync(CreateTicketRequest request, AppUser user);
+    Task ConfirmTicketPrintAsync(Dictionary<int, long> versions);
 
     /// <summary>Записывает заявку и возвращает её такой, как сохранила база.</summary>
     Task<WorkTicket> LoadTicketAsync(int ticketId);

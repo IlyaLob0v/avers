@@ -22,13 +22,13 @@ public partial class PprView : UserControl
             {
                 Header = Months[i],
                 Width = new DataGridLength(1, DataGridLengthUnitType.Star),
-                MinWidth = 52,
+                MinWidth = 46,
                 CellTemplate = new FuncDataTemplate<PprRow>((row, _) => Cell(row?.Cells[month]), supportsRecycling: false)
             });
             Totals.Columns.Insert(1 + i, new DataGridTemplateColumn
             {
                 Width = new DataGridLength(1, DataGridLengthUnitType.Star),
-                MinWidth = 52,
+                MinWidth = 46,
                 CellTemplate = new FuncDataTemplate<PprTotalRow>((row, _) =>
                     new TextBlock { Text = row?.Values[month].ToString(), Margin = new Thickness(8, 0), VerticalAlignment = VerticalAlignment.Center },
                     supportsRecycling: false)

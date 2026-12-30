@@ -17,7 +17,12 @@ public sealed record NavEntry(
     AppModule[] Children);
 
 /// <summary>Доступные сотруднику разделы одной группы верхнего меню.</summary>
-public sealed record NavGroup(string Title, IReadOnlyList<NavItem> Items);
+public sealed partial class NavGroup(string title, IReadOnlyList<NavItem> items) : ObservableObject
+{
+    public string Title { get; } = title;
+    public IReadOnlyList<NavItem> Items { get; } = items;
+    [ObservableProperty] private bool _isCurrent;
+}
 
 /// <summary>
 /// Перечень модулей единого рабочего места. Порядок — порядок кнопок.
@@ -29,7 +34,7 @@ public static class NavCatalog
 {
     public static IReadOnlyList<NavEntry> All { get; } =
     [
-        new(AppModule.Abon, "Абоненты и оплаты", "Абоненты", Geometry.Parse("M8,10 A4,4 0 1 0 8,2 A4,4 0 1 0 8,10 M1,21 V17 Q1,13 8,13 Q15,13 15,17 V21 M17,3 Q23,5 18,10 M17,13 Q23,14 23,18 V21"),
+        new(AppModule.Abon, "Лицевые счета", "Абоненты", Geometry.Parse("M8,10 A4,4 0 1 0 8,2 A4,4 0 1 0 8,10 M1,21 V17 Q1,13 8,13 Q15,13 15,17 V21 M17,3 Q23,5 18,10 M17,13 Q23,14 23,18 V21"),
             "Поиск квартиры, лицевой счёт, ввод платежей", "Ввод платежей, карточка квартиры", AppModule.Abon,
             [AppModule.Subscriber, AppModule.Print]),
         new(AppModule.Disp, "Заявки АДС", "Заявки", Geometry.Parse("M3,13 V11 A9,9 0 0 1 21,11 V17 Q21,22 12,22 M3,12 H7 V18 H3 Z M17,12 H21 V18 H17 Z"),

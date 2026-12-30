@@ -118,5 +118,7 @@ public sealed partial class MainViewModel
         var owner = NavCatalog.Owner(Module)?.Module;
         foreach (var item in Navigation)
             item.IsCurrent = item.Module == owner;
+        foreach (var group in NavigationGroups)
+            group.IsCurrent = group.Items.Any(item => item.IsCurrent);
     }
 }

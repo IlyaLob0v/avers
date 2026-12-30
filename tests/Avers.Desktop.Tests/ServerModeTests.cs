@@ -344,6 +344,20 @@ public sealed class ServerModeTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task PrintConfirmation_IsSharedBetweenDispatchers_WithoutChangingRevision()
+    {
+        var (first, _) = await Connect("sokolova");
+        var (second, _) = await Connect("orlova");
+        var ticket = (await first.LoadTicketsAsync(new TicketFilter())).First();
+        await first.ConfirmTicketPrintAsync(new() { [ticket.Id] = ticket.Revision });
+        var current = await second.LoadTicketAsync(ticket.Id);
+        Assert.Equal(ticket.Revision, current.Revision);
+        Assert.Equal(ticket.Revision, current.PrintedRevision);
+        await Assert.ThrowsAsync<StoreException>(() =>
+            second.ConfirmTicketPrintAsync(new() { [ticket.Id] = ticket.Revision + 1 }));
+    }
+
+    [Fact]
     public async Task Journal_ComesFromServerInParts_AcceptedTicketAppears()
     {
         var vm = await SignIn("sokolova");

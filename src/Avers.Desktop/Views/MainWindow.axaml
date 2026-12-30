@@ -18,7 +18,15 @@
     </ControlTheme>
     <ControlTheme x:Key="NavigationGroupTheme" TargetType="MenuItem"
                   BasedOn="{StaticResource {x:Type MenuItem}}" x:DataType="vm:NavGroup">
-      <Setter Property="Header" Value="{Binding Title}" />
+      <Setter Property="AutomationProperties.Name" Value="{Binding Title}" />
+      <Setter Property="Header" Value="{Binding}" />
+      <Setter Property="HeaderTemplate">
+        <DataTemplate x:DataType="vm:NavGroup">
+          <Border Classes="navtitle" Classes.current="{Binding IsCurrent}">
+            <TextBlock Text="{Binding Title}" />
+          </Border>
+        </DataTemplate>
+      </Setter>
       <Setter Property="ItemsSource" Value="{Binding Items}" />
       <Setter Property="ItemContainerTheme" Value="{StaticResource NavigationEntryTheme}" />
     </ControlTheme>
@@ -185,7 +193,7 @@
           <TextBlock DockPanel.Dock="Right" Margin="24,0,0,0" Text="{Binding WorkDateText}" />
           <TextBlock DockPanel.Dock="Right" Margin="24,0,0,0" Text="{Binding UserLine}" />
           <TextBlock x:Name="ShellVersion" DockPanel.Dock="Right" Margin="24,0,0,0" Text="{Binding ApplicationVersion}" />
-          <TextBlock Text="{Binding StatusText}" TextTrimming="CharacterEllipsis" />
+          <TextBlock Text="{Binding StatusText}" ToolTip.Tip="{Binding StatusText}" TextTrimming="CharacterEllipsis" />
         </DockPanel>
       </Border>
 

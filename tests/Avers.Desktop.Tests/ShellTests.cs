@@ -187,9 +187,11 @@ public class ShellTests
         using var app = new DesktopApp(login);
         app.Go(AppModule.Disp);
 
-        var create = app.Window.GetVisualDescendants().OfType<Button>()
-            .Single(b => Equals(b.Content, "Новая заявка"));
+        var entries = app.Window.GetVisualDescendants().OfType<Button>()
+            .Where(b => Equals(b.Content, "Новая заявка")).ToList();
+        var create = entries.Single(b => b.Command == app.Vm.TicketsScreen.ShowNewTicketCommand);
         Assert.Equal(enabled, create.IsEffectivelyVisible);
+        Assert.DoesNotContain(entries, b => b != create && b.IsEffectivelyVisible);
         Assert.Equal(enabled, app.Vm.TicketsScreen.CanAcceptTickets);
         app.Vm.TicketsScreen.ShowNewTicketCommand.Execute(null);
         app.Pump();
@@ -332,6 +334,10 @@ public class ShellTests
         app.Vm.SelectedHouse = FaultyHouse();
         Assert.False(app.Vm.FaultOverdue);
         Assert.DoesNotContain("Срок устранения прошёл", app.Vm.FaultBanner);
+        app.Vm.SelectedHouse.OpenFaultReason = null;
+        app.Vm.SelectedHouse.OpenFaultPlannedFix = null;
+        Assert.DoesNotContain("Причина:", app.Vm.FaultBanner);
+        Assert.DoesNotContain("План устранения:", app.Vm.FaultBanner);
     }
 
     [AvaloniaFact]
@@ -663,6 +669,7 @@ public class ShellTests
         app.Pump();
 
         Assert.StartsWith("Версия ", about.FindControl<TextBlock>("VersionText")!.Text);
+        Assert.False(about.FindControl<TextBlock>("ServerBuildText")!.IsEffectivelyVisible);
         Assert.NotNull(about.Icon);
         Assert.NotNull(about.CaptureRenderedFrame());
         about.Close();

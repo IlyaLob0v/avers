@@ -1,3 +1,4 @@
+using System.Reflection;
 using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace Avers.Desktop.ViewModels;
@@ -17,7 +18,9 @@ public sealed partial class MainViewModel
         new("admin", "Администратор", "Сотрудники, права доступа и журналы действий. Бухгалтерия доступна отдельно.")
     ];
 
-    public string ApplicationVersion => $"Аверс {typeof(MainViewModel).Assembly.GetName().Version?.ToString(3)}";
+    public string ApplicationVersion { get; } = "Аверс " + (typeof(MainViewModel).Assembly
+        .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0]
+        ?? typeof(MainViewModel).Assembly.GetName().Version?.ToString(3));
 
     public bool ShowDemoAccounts { get; set; }
     public bool ShowLocalAccounts => !IsShared && !ShowDemoAccounts;

@@ -60,12 +60,14 @@ public class ConcurrentEditingTests
         db.SaveChanges();
         db.ChangeTracker.Clear();
         db.Database.ExecuteSqlRaw("ALTER TABLE \"Tickets\" DROP COLUMN \"Revision\"");
+        db.Database.ExecuteSqlRaw("""ALTER TABLE "Tickets" DROP COLUMN "PrintedRevision" """);
         db.Database.ExecuteSqlRaw("ALTER TABLE \"Houses\" DROP COLUMN \"Revision\"");
         db.Database.ExecuteSqlRaw("ALTER TABLE \"Organizations\" DROP COLUMN \"Revision\"");
         db.Database.ExecuteSqlRaw("ALTER TABLE \"Payments\" DROP COLUMN \"Revision\"");
         db.Database.ExecuteSqlRaw("ALTER TABLE \"Subscribers\" DROP COLUMN \"CardRevision\"");
         SqliteSchema.EnsureRevisions(db);
         SqliteSchema.EnsureRevisions(db);
+        Assert.Null(db.Tickets.Single().PrintedRevision);
         Assert.Equal(100, db.Payments.Single().Amount);
         Assert.Equal("Тест", db.Subscribers.Single().LastName);
         Assert.Equal(0, db.Subscribers.Single().CardRevision);

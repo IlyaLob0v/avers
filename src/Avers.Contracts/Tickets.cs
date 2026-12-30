@@ -34,7 +34,8 @@ public sealed record TicketDto(
     string SubscriberLastName = "",
     string SubscriberFirstName = "",
     string SubscriberPatronymic = "",
-    long Revision = 0);
+    long Revision = 0,
+    long? PrintedRevision = null);
 
 /// <summary>
 /// Квартира открытой заявки (REQ-ADS-15): ФИО, лицевой счёт, договор (номер, даты, с кем), последняя оплата, примечание.
@@ -70,7 +71,8 @@ public sealed record CreateTicketRequest(
     string? Apartment = null,
     string? Phone = null,
     string? Mechanic = null,
-    string? RisersNote = null);
+    string? RisersNote = null,
+    int? CheckedOpenTicketId = null);
 
 /// <summary>
 /// Изменить заявку. Отсутствующее поле (null) не меняется; пустые подъезд, квартира и телефон очищают значение.

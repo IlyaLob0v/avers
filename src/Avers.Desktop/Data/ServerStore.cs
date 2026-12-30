@@ -32,6 +32,21 @@ public sealed class ServerStore(HttpClient http, string? pendingDirectory = null
 
     public string Title => $"сервер {http.BaseAddress?.Authority}";
 
+    public async Task<string?> GetServerBuildAsync(CancellationToken ct)
+    {
+        using var response = await Send(() => http.GetAsync("api/desktop/build", ct)).ConfigureAwait(false);
+        if (response.StatusCode == HttpStatusCode.NotFound) return null;
+        await EnsureSuccess(response).ConfigureAwait(false);
+        try
+        {
+            return await response.Content.ReadFromJsonAsync<string>(Json, ct).ConfigureAwait(false);
+        }
+        catch (Exception e) when (e is JsonException or NotSupportedException)
+        {
+            throw new StoreException("Не удалось прочитать версию сервера.");
+        }
+    }
+
     public DateOnly Today => DateOnly.FromDateTime(DateTime.Now);
 
     public IReadOnlyList<AppUser> LoginUsers() => [];
@@ -329,6 +344,9 @@ public sealed class ServerStore(HttpClient http, string? pendingDirectory = null
         ? http.PostAsJsonAsync($"api/{path}", request, Json)
         : http.PutAsJsonAsync($"api/{path}/{id}", request, Json));
 
+    public Task ConfirmTicketPrintAsync(Dictionary<int, long> versions) =>
+        Write(() => http.PostAsJsonAsync("api/tickets/printed", versions, Json));
+
     public async Task<int> AcceptTicketAsync(CreateTicketRequest request, AppUser user) =>
         (await Read<TicketDto>(() => http.PostAsJsonAsync("api/tickets", request, Json))).Number;
 
@@ -417,6 +435,7 @@ public sealed class ServerStore(HttpClient http, string? pendingDirectory = null
     {
         Id = t.Id,
         Revision = t.Revision,
+        PrintedRevision = t.PrintedRevision,
         Number = t.Number,
         Date = t.Date,
         Time = t.Time,

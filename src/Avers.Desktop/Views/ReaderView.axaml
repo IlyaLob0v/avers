@@ -2,16 +2,17 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Avers.Desktop.ViewModels"
              xmlns:d="using:Avers.Domain"
+             xmlns:conv="using:Avalonia.Data.Converters"
              xmlns:contracts="using:Avers.Contracts"
              x:Class="Avers.Desktop.Views.ReaderView"
              x:DataType="vm:MainViewModel">
   <ScrollViewer>
   <StackPanel Margin="16,0,16,12">
-    <TextBlock Classes="hint" TextWrapping="Wrap" Text="Выберите дом, чтобы посмотреть открытые заявки, технические сведения и схему." />
+    <TextBlock Classes="hint" TextWrapping="Wrap" IsVisible="{Binding SelectedHouse, Converter={x:Static conv:ObjectConverters.IsNull}}" Text="Выберите улицу и дом, чтобы увидеть заявки, оборудование и схему." />
     <Border Classes="card" Margin="0,8,0,10" Padding="12,6">
       <StackPanel Orientation="Horizontal">
         <TextBlock Classes="label" Text="Улица" />
-        <ComboBox Width="200" Margin="0,0,16,0" ItemsSource="{Binding Streets}" SelectedItem="{Binding SelectedStreet}">
+        <ComboBox Width="320" PlaceholderText="Выберите улицу" Margin="0,0,16,0" ItemsSource="{Binding Streets}" SelectedItem="{Binding SelectedStreet}">
           <ComboBox.ItemTemplate>
             <DataTemplate x:DataType="d:Street">
               <TextBlock Text="{Binding Name}" />
@@ -19,7 +20,7 @@
           </ComboBox.ItemTemplate>
         </ComboBox>
         <TextBlock Classes="label" Text="Дом" />
-        <ComboBox Width="90" ItemsSource="{Binding HousesOnStreet}" SelectedItem="{Binding SelectedHouse}">
+        <ComboBox Width="125" PlaceholderText="Дом" ItemsSource="{Binding HousesOnStreet}" SelectedItem="{Binding SelectedHouse}">
           <ComboBox.ItemTemplate>
             <DataTemplate x:DataType="d:House">
               <TextBlock Text="{Binding Number}" />
@@ -28,6 +29,7 @@
         </ComboBox>
       </StackPanel>
     </Border>
+    <StackPanel IsVisible="{Binding SelectedHouse, Converter={x:Static conv:ObjectConverters.IsNotNull}}">
     <HeaderedContentControl Classes="group" Header="Открытые заявки дома" Margin="0,0,0,10">
       <StackPanel Spacing="8">
         <DockPanel>
@@ -67,11 +69,11 @@
     <Grid ColumnDefinitions="*,*">
       <HeaderedContentControl Classes="group" Margin="0,0,5,10" Header="Организация">
         <StackPanel>
-          <TextBlock Text="{Binding SelectedHouse.Organization.Name}" />
-          <TextBlock Text="{Binding SelectedHouse.Organization.Branch}" />
-          <TextBlock Text="{Binding SelectedHouse.Organization.Address}" />
-          <TextBlock Text="{Binding SelectedHouse.Organization.Phones}" />
-          <TextBlock Text="{Binding SelectedHouse.Organization.HeadName}" />
+          <TextBlock TextWrapping="Wrap" Text="{Binding SelectedHouse.Organization.Name}" />
+          <TextBlock TextWrapping="Wrap" Text="{Binding SelectedHouse.Organization.Branch}" />
+          <TextBlock TextWrapping="Wrap" Text="{Binding SelectedHouse.Organization.Address}" />
+          <TextBlock TextWrapping="Wrap" Text="{Binding SelectedHouse.Organization.Phones}" />
+          <TextBlock TextWrapping="Wrap" Text="{Binding SelectedHouse.Organization.HeadName}" />
         </StackPanel>
       </HeaderedContentControl>
       <HeaderedContentControl Grid.Column="1" Classes="group" Margin="5,0,0,10" Header="Техника">
@@ -85,6 +87,7 @@
       </HeaderedContentControl>
     </Grid>
     <Button HorizontalAlignment="Left" Content="Схема СКПТ (без выгрузки)" Command="{Binding GoCommand}" CommandParameter="{x:Static d:AppModule.Scheme}" />
+    </StackPanel>
   </StackPanel>
   </ScrollViewer>
 </UserControl>

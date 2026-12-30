@@ -193,6 +193,36 @@ public static class PdfForms
     public static void WorkOrder(WorkTicket t, string address, string path)
     {
         using var pdf = new Page(path);
+        DrawWorkOrder(pdf, t, address);
+    }
+
+    public static void TicketRegister(IReadOnlyList<WorkTicket> rows, string path)
+    {
+        using var pdf = new Page(path);
+        pdf.Title($"Реестр заявок АДС · {rows.Count}");
+        foreach (var t in rows)
+        {
+            pdf.Row(true, ($"№ {t.Number}", 0), ($"{t.Date:dd.MM.yyyy} {t.Time:HH:mm}", 110), (t.StatusDescription, 280));
+            pdf.Paragraph(t.House.AddressLine + (t.Section.Length > 0 ? $", под. {t.Section}" : "")
+                + (t.Apartment.Length > 0 ? $", кв. {t.Apartment}" : ""));
+            pdf.Paragraph($"{t.KindLabel} · {t.Fault}");
+            pdf.Paragraph("Ответственный: " + (t.Mechanic.Length == 0 ? "не назначен" : t.Mechanic));
+            pdf.Gap();
+        }
+    }
+
+    public static void WorkOrders(IReadOnlyList<(WorkTicket Ticket, string Address)> orders, string path)
+    {
+        using var pdf = new Page(path);
+        for (var i = 0; i < orders.Count; i++)
+        {
+            if (i > 0) pdf.NextPage();
+            DrawWorkOrder(pdf, orders[i].Ticket, orders[i].Address);
+        }
+    }
+
+    private static void DrawWorkOrder(Page pdf, WorkTicket t, string address)
+    {
         pdf.Title($"Наряд-заказ № {t.Number}");
         pdf.Field("Принята", $"{t.Date:dd.MM.yyyy} {t.Time:HH\\:mm}, {t.AcceptedBy}");
         pdf.Field("Адрес", address);
@@ -256,9 +286,11 @@ public static class PdfForms
         /// <summary>Подпись слева, значение на линии справа; длинное значение переносится на следующие линии.</summary>
         public void Field(string label, string value)
         {
+            if (_y > 790) NextPage();
             Text(label, Left, 11, _regular);
             foreach (var line in Wrap(value, Width - 150, _bold))
             {
+                if (_y > 790) NextPage();
                 Text(line, Left + 150, 11, _bold);
                 _canvas.DrawLine(Left + 150, _y + 4, Left + Width, _y + 4, _ink);
                 _y += 22;
@@ -269,13 +301,20 @@ public static class PdfForms
         {
             using var font = new SKFont(face, 11);
             var line = "";
-            foreach (var word in value.Split(' '))
+            foreach (var word in value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
             {
                 var next = line == "" ? word : line + " " + word;
                 if (line != "" && font.MeasureText(next) > width)
                 {
                     yield return line;
                     next = word;
+                }
+                while (font.MeasureText(next) > width)
+                {
+                    var take = (int)font.BreakText(next, width);
+                    if (take <= 0) break;
+                    yield return next[..take];
+                    next = next[take..];
                 }
                 line = next;
             }
@@ -297,6 +336,7 @@ public static class PdfForms
         {
             foreach (var line in Wrap(text, Width, _regular))
             {
+                if (_y > 790) NextPage();
                 Text(line, Left, 11, _regular);
                 _y += 16;
             }
