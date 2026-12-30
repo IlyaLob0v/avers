@@ -187,9 +187,11 @@ public class ShellTests
         using var app = new DesktopApp(login);
         app.Go(AppModule.Disp);
 
-        var create = app.Window.GetVisualDescendants().OfType<Button>()
-            .Single(b => Equals(b.Content, "Новая заявка"));
+        var entries = app.Window.GetVisualDescendants().OfType<Button>()
+            .Where(b => Equals(b.Content, "Новая заявка")).ToList();
+        var create = entries.Single(b => b.Command == app.Vm.TicketsScreen.ShowNewTicketCommand);
         Assert.Equal(enabled, create.IsEffectivelyVisible);
+        Assert.DoesNotContain(entries, b => b != create && b.IsEffectivelyVisible);
         Assert.Equal(enabled, app.Vm.TicketsScreen.CanAcceptTickets);
         app.Vm.TicketsScreen.ShowNewTicketCommand.Execute(null);
         app.Pump();
